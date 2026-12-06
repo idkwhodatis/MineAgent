@@ -315,6 +315,7 @@ def test_baseline_trigger_paths_cover_proof_and_relevant_inputs():
         "backend/alembic/**",
         "backend/app/*sql.py",
         "tests/integration/*workflow*",
+        "workers/research/analysis_process.py",
         "tests/integration/oe_structured*",
         "tests/integration/rd_configured*",
         "script/ci_pg_client.py",
