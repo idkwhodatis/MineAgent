@@ -164,6 +164,7 @@ def execute_analysis_acceptance_unit(
                     session, fence, admission.id, storage_root=settings.storage_root
                 )
 
+        stop_committed = False
         try:
             current()
             supervisor.execute(
@@ -182,10 +183,15 @@ def execute_analysis_acceptance_unit(
                     storage_root=settings.storage_root,
                     with_output=True,
                 )
+            # The context exit commits the verified stop together with extraction.
+            stop_committed = True
         finally:
-            with factory() as session:
-                record_analysis_containment(
-                    session, admission.id, storage_root=settings.storage_root
-                )
-                session.commit()
+            # A second owner-lock transaction is redundant after durable stop.
+            # On any failure (including COMMIT), retain the post-lease fallback.
+            if not stop_committed:
+                with factory() as session:
+                    record_analysis_containment(
+                        session, admission.id, storage_root=settings.storage_root
+                    )
+                    session.commit()
         return admission.id
