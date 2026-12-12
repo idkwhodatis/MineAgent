@@ -17,11 +17,11 @@ from tests.integration import rd_rpc_diagnostic as diagnostic
 
 
 class Channel:
-    def __init__(self):
+    def __init__(self, sequence=71):
         self.remaining = rpc.encode(
             {
                 "schema_version": rpc.SCHEMA,
-                "sequence": 71,
+                "sequence": sequence,
                 "ticket": "PRIVATE_TICKET",
                 "method": "submit_embedding",
                 "body": {"request": "PRIVATE_PAYLOAD"},
@@ -151,20 +151,22 @@ def test_rpc_scope_phase_ordinal_and_original_database_work(observer_fixture, ca
 
     def handle(*args):
         handler._authorize()
+        with factory.begin():
+            pass
         rdagent_provider_handler.submit_provider_request()
         with factory.begin() as session:
             assert session.execute(text("SELECT 1")).scalar_one() == 1
         return {"result": "PRIVATE_RESULT"}
 
-    handler, channel = Handler(handle), Channel()
+    handler, channel = Handler(handle), Channel(54)
     event.listen(engine, "before_cursor_execute", query)
     try:
         with diagnostic.diagnose_rd_rpc():
             assert (
                 worker.serve_one(
-                    channel, sequence=71, deadline=20, authenticate=auth, handle=handler
+                    channel, sequence=54, deadline=20, authenticate=auth, handle=handler
                 )
-                == 72
+                == 55
             )
     finally:
         event.remove(engine, "before_cursor_execute", query)
@@ -173,10 +175,27 @@ def test_rpc_scope_phase_ordinal_and_original_database_work(observer_fixture, ca
     assert lifecycle._neutral_transaction_once is original_neutral
     assert len(channel.sent) == 1 and now[0] == pytest.approx(11.1)
     report = read(capsys)
+    [prefix] = report["prefix"]
+    assert prefix == {
+        "rpc_ordinal": 1,
+        "sequence": 54,
+        "method": "submit_embedding",
+        "transaction_count": 8,
+        "transaction_ms": 1100,
+        "driver_commit_ms": 0,
+        "driver_commit_count": 1,
+        "publication_5_begin_remaining_ms": 9500,
+        "incomplete_transactions": False,
+        "read": [0, 10000, True],
+        "auth": [0, 10000, True],
+        "handle": [1100, 8900, True],
+        "send": [0, 8900, True],
+    }
     txns = report["transactions"]
     assert [t["unit"] for t in txns] == [
         "outer_auth",
         "handler_authorize",
+        "handler",
         "provider_broker",
         "provider_publication",
         "provider_receipt",
@@ -186,16 +205,17 @@ def test_rpc_scope_phase_ordinal_and_original_database_work(observer_fixture, ca
     assert [t["resource_scope"] for t in txns] == [
         "none",
         "processes",
+        "unconfirmed",
         "factor_numeric",
         "objects",
         "objects",
         "objects",
         "unconfirmed",
     ]
-    assert [t["transaction_ordinal"] for t in txns] == list(range(1, 8))
-    assert [t["session_ordinal"] for t in txns] == list(range(1, 8))
+    assert [t["transaction_ordinal"] for t in txns] == list(range(1, 9))
+    assert [t["session_ordinal"] for t in txns] == list(range(1, 9))
     assert {t["rpc_ordinal"] for t in txns} == {1}
-    assert {t["sequence"] for t in txns} == {71}
+    assert {t["sequence"] for t in txns} == {54}
     assert {t["completion"] for t in txns} == {"commit"}
     assert txns[0]["ownership"] == "rpc_fenced_neutral"
     assert txns[-1]["ownership"] == "unconfirmed"
@@ -231,6 +251,8 @@ def test_copied_context_other_thread_nested_rollback_and_session_reuse(
                 inner.rollback()
             with shared.begin():
                 pass
+        with factory.begin(), factory.begin():
+            pass
         return {}
 
     def handle_with_context(*args):
@@ -247,17 +269,29 @@ def test_copied_context_other_thread_nested_rollback_and_session_reuse(
             authenticate=lambda *a: None,
             handle=Handler(handle_with_context),
         )
-    txns = read(capsys)["transactions"]
-    assert [record["completion"] for record in txns] == ["rollback", "commit", "commit"]
-    assert [record["session_ordinal"] for record in txns] == [1, 2, 2]
+    report = read(capsys)
+    [prefix] = report["prefix"]
+    assert prefix["transaction_count"] == 5
+    assert prefix["incomplete_transactions"] is True
+    assert prefix["transaction_ms"] is None and prefix["driver_commit_ms"] is None
+    txns = report["transactions"]
+    assert [record["completion"] for record in txns] == [
+        "rollback",
+        "commit",
+        "commit",
+        "commit",
+        "commit",
+    ]
+    assert [record["session_ordinal"] for record in txns] == [1, 2, 2, 4, 3]
     assert txns[0]["ownership"] == "rpc_fenced_neutral"
     assert txns[0]["commit_elapsed_ms"] is None
 
 
 def test_rpc_transaction_bounds_and_same_sequence_new_envelope(
-    observer_fixture, capsys
+    observer_fixture, capsys, monkeypatch
 ):
     worker, Handler, _, factory, _, _, _ = observer_fixture
+    monkeypatch.setattr(diagnostic, "_PREFIX_LIMIT", 2)
 
     def handle(*args):
         for _ in range(130):
@@ -266,7 +300,7 @@ def test_rpc_transaction_bounds_and_same_sequence_new_envelope(
         return {}
 
     with diagnostic.diagnose_rd_rpc():
-        for _ in range(2):
+        for _ in range(3):
             worker.serve_one(
                 Channel(),
                 sequence=71,
@@ -278,10 +312,15 @@ def test_rpc_transaction_bounds_and_same_sequence_new_envelope(
     assert len(report["tail"]) == 64
     assert len(report["transactions"]) == 128
     assert report["transaction_counts"] == {
-        "tail_evictions": 128,
-        "rpc_budget_omissions": 4,
+        "tail_evictions": 256,
+        "rpc_budget_omissions": 6,
     }
-    assert {record["rpc_ordinal"] for record in report["transactions"]} == {2}
+    assert {record["rpc_ordinal"] for record in report["transactions"]} == {3}
+    assert [row["rpc_ordinal"] for row in report["prefix"]] == [1, 2]
+    for row in report["prefix"]:
+        assert row["sequence"] == 71 and row["transaction_count"] == 128
+        assert row["incomplete_transactions"] is True
+        assert row["transaction_ms"] is None and row["driver_commit_ms"] is None
 
 
 def test_outer_commit_interval_crosses_original_deadline_and_cleans_up(

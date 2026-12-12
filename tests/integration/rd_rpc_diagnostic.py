@@ -9,6 +9,10 @@ Commit intervals include Python/ORM/DB overhead. Driver commit wall time
 includes deferred database work and transport, not exclusive server CPU time.
 Flush totals include only completed ORM flushes, including pre-commit flushes.
 Ordinals are observer-local (RPC, then session and transaction within RPC).
+The first 96 envelope summaries retain bounded, redacted samples even when the
+rolling detail tails wrap. Boundary triples are elapsed ms, remaining ms, OK.
+An overlapping, open or omitted transaction makes that envelope's sums null.
+The driver commit sum, when available, is included in transaction wall time.
 """
 
 import json
@@ -25,6 +29,9 @@ from weakref import WeakKeyDictionary
 from sqlalchemy import event
 from sqlalchemy.engine.default import DefaultDialect
 from sqlalchemy.orm import Session
+
+_PREFIX_LIMIT = 96
+_RPC_BOUNDARY_STAGES = frozenset(("read", "auth", "handle", "send"))
 
 
 def _milliseconds(value):
@@ -53,6 +60,7 @@ def diagnose_rd_rpc():
     tail = deque(maxlen=64)
     transactions = deque(maxlen=128)
     failures = []
+    prefix = []  # Never evicted by the rolling detail tails.
     totals = {}
     transaction_counts = {"tail_evictions": 0, "rpc_budget_omissions": 0}
     active = ContextVar("rd_rpc_diagnostic", default=None)
@@ -77,6 +85,13 @@ def diagnose_rd_rpc():
                 min(3_600_000, total + elapsed),
                 max(maximum, elapsed),
             )
+            prefix_row = rpc_state["prefix"]
+            if prefix_row is not None and stage in _RPC_BOUNDARY_STAGES:
+                prefix_row[stage] = [
+                    elapsed,
+                    _milliseconds(rpc_state["deadline"] - now),
+                    ok,
+                ]
             tail.append(
                 {
                     "method": rpc_state["method"],
@@ -134,25 +149,29 @@ def diagnose_rd_rpc():
         return timed("send", original_send, *args, **kwargs)
 
     def serve(channel, *, sequence, deadline, authenticate, handle):
-        token = active.set(
-            {
-                "method": "unknown",
-                "sequence": sequence
-                if type(sequence) is int and 0 <= sequence <= 1_000_000
-                else None,
-                "deadline": deadline,
-                "ordinal": next(ordinals),
-                "thread": get_ident(),
-                "binding": (handle.factory, handle.fence)
-                if isinstance(handle, OperationalHandler)
-                else None,
-                "sessions": WeakKeyDictionary(),
-                "open": {},
-                "connections": {},
-                "next_session": 0,
-                "next_transaction": 0,
-            }
-        )
+        ordinal = next(ordinals)
+        prefix_row = {} if ordinal <= _PREFIX_LIMIT else None
+        state = {
+            "method": "unknown",
+            "sequence": sequence
+            if type(sequence) is int and 0 <= sequence <= 1_000_000
+            else None,
+            "deadline": deadline,
+            "ordinal": ordinal,
+            "prefix": prefix_row,
+            "overlapping_transactions": False,
+            "omitted_transactions": False,
+            "thread": get_ident(),
+            "binding": (handle.factory, handle.fence)
+            if isinstance(handle, OperationalHandler)
+            else None,
+            "sessions": WeakKeyDictionary(),
+            "open": {},
+            "connections": {},
+            "next_session": 0,
+            "next_transaction": 0,
+        }
+        token = active.set(state)
         try:
             return original_serve(
                 channel,
@@ -163,13 +182,41 @@ def diagnose_rd_rpc():
             )
         finally:
             active.reset(token)
+            if prefix_row is not None:
+                try:
+                    invalid_totals = (
+                        state["overlapping_transactions"]
+                        or state["omitted_transactions"]
+                        or bool(state["open"])
+                    )
+                    if invalid_totals:
+                        prefix_row["transaction_ms"] = None
+                        prefix_row["driver_commit_ms"] = None
+                    prefix.append(
+                        {
+                            "rpc_ordinal": ordinal,
+                            "sequence": state["sequence"],
+                            "method": state["method"],
+                            "transaction_count": state["next_transaction"],
+                            "incomplete_transactions": invalid_totals,
+                            "transaction_ms": 0,
+                            "driver_commit_ms": None,
+                            "driver_commit_count": 0,
+                            **prefix_row,
+                        }
+                    )
+                except BaseException:  # noqa: BLE001, S110 - never change execution
+                    pass
 
     def on_start(session, transaction):
         try:
             rpc_state = current()
             if rpc_state is None or transaction.parent is not None:
                 return
+            if rpc_state["prefix"] is not None and rpc_state["open"]:
+                rpc_state["overlapping_transactions"] = True
             if rpc_state["next_transaction"] >= 128:
+                rpc_state["omitted_transactions"] = True
                 transaction_counts["rpc_budget_omissions"] = min(
                     1_000_000, transaction_counts["rpc_budget_omissions"] + 1
                 )
@@ -345,6 +392,22 @@ def diagnose_rd_rpc():
                 if commit is None
                 else _milliseconds(rpc_state["deadline"] - commit)
             )
+            prefix_row = rpc_state["prefix"]
+            if prefix_row is not None:
+                prefix_row["transaction_ms"] = (
+                    prefix_row.get("transaction_ms", 0) + row["transaction_ms"]
+                )
+                if row["driver_commit_count"]:
+                    for key in ("driver_commit_ms", "driver_commit_count"):
+                        prefix_row[key] = prefix_row.get(key, 0) + row[key]
+                if (
+                    rpc_state["sequence"] == 54
+                    and row["transaction_ordinal"] == 5
+                    and row["unit"] == "provider_publication"
+                ):
+                    prefix_row["publication_5_begin_remaining_ms"] = row[
+                        "begin_remaining_ms"
+                    ]
             if len(transactions) == transactions.maxlen:
                 transaction_counts["tail_evictions"] = min(
                     1_000_000, transaction_counts["tail_evictions"] + 1
@@ -439,6 +502,7 @@ def diagnose_rd_rpc():
             ]
             report = {
                 "summary": summary,
+                "prefix": sorted(prefix, key=lambda row: row["rpc_ordinal"]),
                 "tail": list(tail),
                 "transactions": list(transactions),
                 "transaction_counts": transaction_counts,
