@@ -5,7 +5,9 @@ Units are ancestry labels, not exclusive timings: a provider SDK callback may
 perform database work. Fenced ownership is confirmed only after neutral entry
 yields its session; lock or admission failure before that remains unconfirmed.
 Transaction begin is SQLAlchemy logical start, not proof of a PostgreSQL BEGIN.
-Commit intervals include Python/ORM/DB overhead, not exclusive SQL CPU time.
+Commit intervals include Python/ORM/DB overhead. Driver commit wall time
+includes deferred database work and transport, not exclusive server CPU time.
+Flush totals include only completed ORM flushes, including pre-commit flushes.
 Ordinals are observer-local (RPC, then session and transaction within RPC).
 """
 
@@ -21,6 +23,7 @@ from unittest.mock import patch
 from weakref import WeakKeyDictionary
 
 from sqlalchemy import event
+from sqlalchemy.engine.default import DefaultDialect
 from sqlalchemy.orm import Session
 
 
@@ -145,6 +148,7 @@ def diagnose_rd_rpc():
                 else None,
                 "sessions": WeakKeyDictionary(),
                 "open": {},
+                "connections": {},
                 "next_session": 0,
                 "next_transaction": 0,
             }
@@ -187,6 +191,13 @@ def diagnose_rd_rpc():
                 "commit_time": None,
                 "completion": "end_unclassified",
                 "finished_time": None,
+                "connection_keys": set(),
+                "flush_start": None,
+                "flush_ms": 0,
+                "flush_count": 0,
+                "driver_commit_ms": None,
+                "driver_commit_count": 0,
+                "driver_commit_errors": 0,
             }
         except BaseException:  # noqa: BLE001, S110 - test observer is best effort
             pass
@@ -228,6 +239,69 @@ def diagnose_rd_rpc():
             return None
         return rpc_state["open"].get(session.get_transaction())
 
+    def after_begin(session, transaction, connection):
+        try:
+            rpc_state = current()
+            row = rpc_state["open"].get(transaction) if rpc_state is not None else None
+            if row is not None:
+                key = id(connection.connection)
+                row["connection_keys"].add(key)
+                rpc_state["connections"][key] = row
+        except BaseException:  # noqa: BLE001, S110
+            pass
+
+    def before_flush(session, *_):
+        try:
+            row = observation(session)
+            if row is not None:
+                row["flush_start"] = monotonic()
+        except BaseException:  # noqa: BLE001, S110
+            pass
+
+    def after_flush(session, *_):
+        try:
+            row = observation(session)
+            if row is not None and row["flush_start"] is not None:
+                elapsed = max(0, _milliseconds(monotonic() - row["flush_start"]))
+                row["flush_start"] = None
+                row["flush_ms"] = min(3_600_000, row["flush_ms"] + elapsed)
+                row["flush_count"] = min(1_000_000, row["flush_count"] + 1)
+        except BaseException:  # noqa: BLE001, S110
+            pass
+
+    original_driver_commit = DefaultDialect.do_commit
+
+    def driver_commit(dialect, connection):
+        row = None
+        try:
+            rpc_state = current()
+            if rpc_state is not None:
+                row = rpc_state["connections"].get(id(connection))
+            if row is not None:
+                start = monotonic()
+        except BaseException:  # noqa: BLE001
+            row = None
+        ok = False
+        try:
+            result = original_driver_commit(dialect, connection)
+            ok = True
+            return result
+        finally:
+            try:
+                if row is not None:
+                    elapsed = max(0, _milliseconds(monotonic() - start))
+                    row["driver_commit_ms"] = min(
+                        3_600_000, (row["driver_commit_ms"] or 0) + elapsed
+                    )
+                    row["driver_commit_count"] = min(
+                        1_000_000, row["driver_commit_count"] + 1
+                    )
+                    row["driver_commit_errors"] = min(
+                        1_000_000, row["driver_commit_errors"] + (not ok)
+                    )
+            except BaseException:  # noqa: BLE001, S110
+                pass
+
     def before_commit(session):
         try:
             row = observation(session)
@@ -253,6 +327,10 @@ def diagnose_rd_rpc():
             row = rpc_state["open"].pop(transaction, None)
             if row is None:
                 return
+            for key in row.pop("connection_keys"):
+                if rpc_state["connections"].get(key) is row:
+                    del rpc_state["connections"][key]
+            row["flush_interrupted"] = row.pop("flush_start") is not None
             now = monotonic()
             start, commit = row.pop("begin_time"), row.pop("commit_time")
             finished = row.pop("finished_time")
@@ -312,6 +390,9 @@ def diagnose_rd_rpc():
 
     callbacks = (
         ("after_transaction_create", on_start),
+        ("after_begin", after_begin),
+        ("before_flush", before_flush),
+        ("after_flush_postexec", after_flush),
         ("before_commit", before_commit),
         ("after_commit", lambda session: mark_completion(session, "commit")),
         ("after_rollback", lambda session: mark_completion(session, "rollback")),
@@ -332,6 +413,7 @@ def diagnose_rd_rpc():
                 stack.callback(event.remove, Session, name, callback)
             stack.enter_context(diagnose_analysis_stages())
             for obj, name, replacement in (
+                (DefaultDialect, "do_commit", driver_commit),
                 (worker, "serve_one", serve),
                 (rpc, "receive", receive),
                 (rpc, "send", send),

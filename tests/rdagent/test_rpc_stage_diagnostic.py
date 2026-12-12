@@ -6,8 +6,9 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from sqlalchemy import create_engine
-from sqlalchemy.orm import Session
+from sqlalchemy import create_engine, event, text
+from sqlalchemy.engine.default import DefaultDialect
+from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 
 from runtimes.rdagent_operational import rpc
 from workers.research import rdagent_operational as worker
@@ -97,9 +98,37 @@ def test_actual_rpc_timing_observes_real_session_commit_without_changing_reply(
     channel = Channel()
     engine = create_engine("sqlite://")
 
-    def handler(*_):
-        with Session(engine) as session, session.begin():
+    class Base(DeclarativeBase):
+        pass
+
+    class Item(Base):
+        __tablename__ = "items"
+        id: Mapped[int] = mapped_column(primary_key=True)
+
+    Base.metadata.create_all(engine)
+    original_commit = DefaultDialect.do_commit
+    driver_commits = []
+
+    def delay_commit(dialect, connection):
+        now[0] += 0.3
+        driver_commits.append(True)
+        return original_commit(dialect, connection)
+
+    def delay_insert(_conn, _cursor, statement, *_):
+        if statement.startswith("INSERT"):
             now[0] += 0.2
+
+    event.listen(engine, "before_cursor_execute", delay_insert)
+    monkeypatch.setattr(DefaultDialect, "do_commit", delay_commit)
+
+    def handler(*_):
+        # A raw connection in the same RPC is not attributed to the ORM session.
+        with engine.begin() as connection:
+            connection.execute(text("SELECT 1"))
+        with Session(engine) as session, session.begin():
+            session.add(Item(id=1))
+            # Production's neutral transaction explicitly flushes before commit.
+            session.flush()
         return {"ok": True}
 
     try:
@@ -126,6 +155,59 @@ def test_actual_rpc_timing_observes_real_session_commit_without_changing_reply(
         "send",
     ]
     assert all(item["ok"] for item in data["tail"])
+    assert driver_commits == [True, True]
+    [transaction] = data["transactions"]
+    assert transaction["flush_ms"] == 200
+    assert transaction["flush_count"] == 1
+    assert transaction["flush_interrupted"] is False
+    assert transaction["commit_elapsed_ms"] == 300
+    assert transaction["driver_commit_ms"] == 300
+    assert transaction["driver_commit_count"] == 1
+    assert transaction["driver_commit_errors"] == 0
+    assert DefaultDialect.do_commit is delay_commit
+
+
+def test_driver_commit_failure_is_counted_and_original_error_propagates(
+    monkeypatch, capsys
+):
+    module = _diagnostic()
+    now = [10.0]
+    monkeypatch.setattr(module, "monotonic", lambda: now[0])
+    monkeypatch.setattr(rpc, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    engine = create_engine("sqlite://")
+    channel = Channel()
+    failure = RuntimeError("secret-driver-error")
+
+    def fail_commit(_dialect, _connection):
+        now[0] += 0.4
+        raise failure
+
+    monkeypatch.setattr(DefaultDialect, "do_commit", fail_commit)
+
+    def handler(*_):
+        with Session(engine) as session, session.begin():
+            session.execute(text("SELECT 1"))
+
+    try:
+        with module.diagnose_rd_rpc(), pytest.raises(RuntimeError) as raised:
+            worker.serve_one(
+                channel,
+                sequence=0,
+                deadline=60,
+                authenticate=lambda *_: None,
+                handle=handler,
+            )
+    finally:
+        engine.dispose()
+    assert raised.value is failure
+    assert not channel.sent
+    output = capsys.readouterr().out
+    assert "secret-driver-error" not in output
+    [row] = json.loads(output.removeprefix("RD_RPC_TIMING:"))["transactions"]
+    assert row["completion"] != "commit"
+    assert (row["driver_commit_count"], row["driver_commit_errors"]) == (1, 1)
+    assert row["driver_commit_ms"] == 400
+    assert row["flush_count"] == 0
 
 
 def test_queue_diagnostic_preserves_exception_and_redacts_unknown_codes(
