@@ -63,7 +63,12 @@ jobs:
           source=Path('var/numeric-private/contracts.xml')
           summarize(source,Path('var/numeric-proof/contracts-outcomes.xml'))
           cases=list(ET.parse(source).getroot().iter('testcase'))
-          assert len(cases) == 6072
+          assert len(cases) == 6073
+          assert sum(
+              case.get('classname') == 'tests.rdagent.test_rpc_stage_diagnostic'
+              and case.get('name') == 'test_driver_commit_failure_is_counted_and_original_error_propagates'
+              for case in cases
+          ) == 1
           assert not any(case.find(tag) is not None for case in cases for tag in ('failure','error','skipped'))
           PYCONTRACTS
       - name: Fetch only exact existing numeric wheels
