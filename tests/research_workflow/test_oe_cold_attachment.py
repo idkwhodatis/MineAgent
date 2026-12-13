@@ -302,6 +302,13 @@ def test_stalled_workflow_oe_receipt_uses_exact_owned_attachment(declaration, fa
     }
     session = NS(
         get=lambda model, identity: rows.get((model, identity)),
+        execute=lambda query: NS(
+            all=lambda: (
+                []
+                if fault == "missing_attachment"
+                else [(attached, stage, revision, submission)]
+            )
+        ),
         scalars=lambda query: NS(
             all=lambda: (
                 [REQUIRED_SCHEMA_REVISION]
