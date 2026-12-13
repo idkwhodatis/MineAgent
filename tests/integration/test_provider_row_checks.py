@@ -24,8 +24,19 @@ def test_provider_row_checks_round_trip(keyset_engine):
         after = catalog(connection)
         assert before[2:] == after[2:]
         assert {r[0] for r in set(after[0]) - set(before[0])} == set(
-            migration.oe.CHANGED + migration.rd.CHANGED + (migration.ROOT_READER,)
+            migration.oe.CHANGED
+            + migration.rd.CHANGED
+            + (migration.ROOT_READER, migration.OE_GRAPH)
         )
+        readers = migration.oe_readers()
+        assert "Workflow declaration attachment missing" in readers[migration.OE_SPEC]
+        traversal = "mineagent_oe_workflow_attachment(q.id)"
+        assert traversal not in readers[migration.OE_SPEC]
+        graph = readers[migration.OE_GRAPH]
+        assert graph.count(traversal) == 1
+        assert graph.index("mineagent_oes_spec_check(rid)") < graph.index(traversal)
+        assert graph.index(traversal) < graph.index("mineagent_oes_controller_check")
+        assert "mineagent_workflow_checkpoint(" in readers[migration.OE_ATTACHMENT]
         removed = set(before[1]) - set(after[1])
         assert [(r[0], r[1]) for r in removed] == [
             ("research_runs", migration.RUN_CHECK)

@@ -313,13 +313,18 @@ PINS_032G = {
 }
 PINS_032H = {
     **PINS_032G,
+    "mineagent_oes_graph_check": (
+        "d0fae9dc4085726557c0f1145d1a3a2515a01a1a60bf535715c3626ee7dd9873",
+        "v",
+        "catalog",
+    ),
     "mineagent_workflow_consistent": (
         "c394b58736783d446efec87ca671f6d3dc07777f05496f805e28f6460637bfa5",
         "v",
         "schema",
     ),
     "mineagent_oes_spec_check": (
-        "d359daf2e153f640857b7ee62c314980688b06d9c235681f26b5bcc1c40cc2b6",
+        "88fb7dffccb51d4bc438d96c12ccdbe10cad41f578aa0144a3bfc7f3fc39b9bf",
         "v",
         "catalog",
     ),
@@ -329,7 +334,7 @@ PINS_032H = {
         "catalog",
     ),
     "mineagent_oe_workflow_attachment": (
-        "facc8f8adb0461859da36d33819e54865119f717d036cb92cb536e473c3f6ea2",
+        "c7c8d064b6bb5868e519649845b2c99618bb569b45f143bf6da723f8f02dbf23",
         "v",
         "schema",
     ),

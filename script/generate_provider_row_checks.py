@@ -17,6 +17,9 @@ RD_CHECK = "ck_rd_workflow_run_config"
 ROOT_CHECK = "ck_workflow_creation_payloads"
 ROOT_READER = "mineagent_workflow_consistent"
 RUN_CHECK = "ck_research_run_legacy_config"
+OE_GRAPH = "mineagent_oes_graph_check"
+OE_SPEC = "mineagent_oes_spec_check"
+OE_ATTACHMENT = "mineagent_oe_workflow_attachment"
 ROOT_EXPRESSION = """@SCHEMA@.mineagent_workflow_raw(plan_canonical,plan_sha256,'plan') IS TRUE
  AND @SCHEMA@.mineagent_workflow_raw(creation_canonical,creation_sha256,'create') IS TRUE
  AND @SCHEMA@.mineagent_rd_provider_config(plan_canonical::jsonb->'research_template') IS TRUE"""
@@ -105,6 +108,27 @@ def rd_reader(name):
     return sql
 
 
+def oe_readers():
+    # The graph checks its declaration first, then visits every epoch,
+    # candidate, execution and outcome. Nested spec checks still require
+    # the exact attachment row. Traverse its entire RD predecessor graph
+    # once at the graph boundary, not once per descendant.
+    attachment = (
+        "  PERFORM @SCHEMA@.mineagent_oe_workflow_attachment(q.id) "
+        "FROM @SCHEMA@.oe_workflow_submissions q WHERE q.run_id=rid;\n"
+    )
+    spec = oe.base.replace_once(oe.candidate(OE_SPEC), attachment, "")
+    call = " PERFORM @SCHEMA@.mineagent_oes_spec_check(rid);\n"
+    graph = oe.base.replace_once(oe.original(OE_GRAPH), call, call + attachment)
+    # The plan bytes are already proved against this exact immutable root.
+    binding = oe.base.replace_once(
+        oe.candidate(OE_ATTACHMENT),
+        " IF mineagent_workflow_raw(root.plan_canonical,root.plan_sha256,'plan') IS NOT TRUE\n OR p->>'schema_version'",
+        " IF p->>'schema_version'",
+    )
+    return {OE_SPEC: spec, OE_GRAPH: graph, OE_ATTACHMENT: binding}
+
+
 def preflight(direction):
     # The OE probe already pins the entire shared function closure, including
     # the three RD readers. Check both sets before replacing either one.
@@ -131,6 +155,13 @@ END $root$;"""
         if rd.original(name) != oe.original(name):
             raise ValueError("Predecessor definitions disagree: " + name)
     if direction == "downgrade":
+        for name, reader in oe_readers().items():
+            previous = oe.original(name) if name == OE_GRAPH else oe.candidate(name)
+            sql = oe.base.replace_once(
+                sql,
+                oe.base.function_assertion(previous),
+                oe.base.function_assertion(reader),
+            )
         for name in rd.CHANGED:
             sql = oe.base.replace_once(
                 sql,
@@ -194,16 +225,22 @@ ALTER TABLE @SCHEMA@.research_runs DROP CONSTRAINT ck_032h_expected,
 
 def payload(direction):
     if direction == "upgrade":
+        readers = oe_readers()
+        oe_sql = oe.render_upgrade_sql()
+        for name in (OE_SPEC, OE_ATTACHMENT):
+            oe_sql = oe.base.replace_once(oe_sql, oe.candidate(name), readers[name])
         statements = [
             f"ALTER TABLE @SCHEMA@.research_workflows ADD CONSTRAINT {ROOT_CHECK} CHECK ({ROOT_EXPRESSION});",
             root_reader(),
             f"ALTER TABLE @SCHEMA@.research_runs ADD CONSTRAINT {RD_CHECK} CHECK ({RD_EXPRESSION});",
-            oe.render_upgrade_sql(),
+            oe_sql,
+            readers[OE_GRAPH],
             *(rd_reader(n) for n in rd.CHANGED),
         ]
     else:
         statements = [
             *(rd.original(n) for n in rd.CHANGED),
+            oe.original(OE_GRAPH),
             workflow_functions()[ROOT_READER],
             f"ALTER TABLE @SCHEMA@.research_workflows DROP CONSTRAINT {ROOT_CHECK};",
             oe.render_downgrade_sql(),
