@@ -109,7 +109,11 @@ def test_controller_gate_requires_complete_contract_and_persistence_inventory():
     )
     assert "tests/structured tests/structured_factor_strategy" in workflow
     assert "tests/openevolve/test_validation_cost_sql.py" in workflow
-    assert "assert len(cases) == 6073" in workflow
+    assert "assert len(cases) == 6075" in workflow
+    assert (
+        "test_normal_note_gate_accepts_exact_known_maintenance[032h_provider_row_checks]"
+        in workflow
+    )
     assert (
         "test_driver_commit_failure_is_counted_and_original_error_propagates"
         in workflow
