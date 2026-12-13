@@ -27,6 +27,7 @@ def test_provider_row_checks_round_trip(keyset_engine):
             migration.oe.CHANGED
             + migration.rd.CHANGED
             + (migration.ROOT_READER, migration.OE_GRAPH, migration.OE_APPLICATION)
+            + tuple(migration.prompt_readers())
         )
         assert migration.UNCHANGED_METADATA in migration.application_reader()
         for value, changed in ((1, False), (2, True)):
@@ -90,6 +91,34 @@ def test_provider_row_checks_round_trip(keyset_engine):
         child = WorkflowStructuredRunConfig.model_validate_json(
             canonical_bytes(oe_workflow())
         )
+        from packages.openevolve_structured.provider_contracts import RenderedPrompt
+        from packages.openevolve_structured.workflow_prompt import SYSTEM, _block
+
+        ctx = child.workflow_context
+        prompt = RenderedPrompt(
+            system=SYSTEM,
+            user="Native task" + _block(ctx),
+            references=(),
+            current_candidate_sha256=child.search.seed_candidate_sha256,
+            artifact_section_sha256=None,
+        )
+        for alias, name in (
+            ("i", migration.OE_PROVIDER),
+            ("iteration", migration.OE_CONSUMPTION),
+        ):
+            messages = migration.prompt_messages(alias)
+            assert messages in migration.prompt_readers()[name]
+            for suffix in ("", "trailing"):
+                raw = prompt.model_copy(
+                    update={"user": prompt.user + suffix}
+                ).model_dump_json()
+                assert connection.exec_driver_sql(
+                    "SELECT mineagent_oes_iteration_contract('rendered',rendered_canonical::jsonb),"
+                    f"mineagent_oe_workflow_rendered(%s::jsonb,{messages}) "
+                    f"FROM (VALUES (%s)) {alias}(rendered_canonical)",
+                    (ctx.model_dump_json(), raw),
+                ).one() == (True, not suffix)
+
         from backend.app.oe_structured_config_manifest import expected_config_manifest
         from packages.openevolve_structured.candidate import CandidateDocument
 

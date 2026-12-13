@@ -313,6 +313,16 @@ PINS_032G = {
 }
 PINS_032H = {
     **PINS_032G,
+    "mineagent_oe_workflow_consumption": (
+        "470ffead48b989d469cdd815d20ef1205b5c3048fcac4bb0f23fd39707ce6312",
+        "v",
+        "schema",
+    ),
+    "mineagent_oes_provider_check": (
+        "5888acf05383284cf9573acd92a74236b5784471d5eefefed5304dbceec2a316",
+        "v",
+        "schema",
+    ),
     "mineagent_oes_application_check": (
         "efff2bf1d248df38545572b3855752a5de8ff688f792bc0cbe826e09e181446c",
         "v",

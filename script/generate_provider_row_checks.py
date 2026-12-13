@@ -20,6 +20,8 @@ RUN_CHECK = "ck_research_run_legacy_config"
 OE_GRAPH = "mineagent_oes_graph_check"
 OE_EPOCH = "mineagent_oes_epoch_check"
 OE_APPLICATION = "mineagent_oes_application_check"
+OE_PROVIDER = "mineagent_oes_provider_check"
+OE_CONSUMPTION = "mineagent_oe_workflow_consumption"
 UNCHANGED_METADATA = (
     "(after_state->'metadata')-'last_iteration' IS DISTINCT FROM "
     "(before_state->'metadata')-'last_iteration'"
@@ -68,8 +70,10 @@ def workflow_functions():
                 "mineagent_workflow_payload_before_oe",
                 "mineagent_workflow_payload",
                 ROOT_READER,
+                OE_CONSUMPTION,
             ),
         ),
+        (rd.prior.literal("032e_rd_workflow_cost.py"), (OE_PROVIDER,)),
     ):
         sql = sql.replace("CREATE FUNCTION ", "CREATE OR REPLACE FUNCTION ")
         for name in names:
@@ -79,6 +83,26 @@ def workflow_functions():
             start = sql.index(marker)
             functions[name] = sql[start : sql.index("$$;", start) + 3]
     return functions
+
+
+def prompt_messages(alias):
+    # The iteration contract binds the entire five-field RenderedPrompt,
+    # including references and candidate/artifact digests. The workflow
+    # evidence validator takes only the exact pair sent to the provider.
+    raw = f"{alias}.rendered_canonical::jsonb"
+    return f"jsonb_build_object('system',{raw}->'system','user',{raw}->'user')"
+
+
+def prompt_readers():
+    sources = workflow_functions()
+    return {
+        name: oe.base.replace_once(
+            sources[name],
+            f"->'workflow_context',{alias}.rendered_canonical::jsonb)",
+            f"->'workflow_context',{prompt_messages(alias)})",
+        )
+        for name, alias in ((OE_PROVIDER, "i"), (OE_CONSUMPTION, "iteration"))
+    }
 
 
 def application_reader():
@@ -205,6 +229,7 @@ def preflight(direction):
     if direction == "downgrade":
         functions[ROOT_READER] = root_reader()
         functions[OE_APPLICATION] = application_reader()
+        functions.update(prompt_readers())
     sql += "\nDO $root$ BEGIN\n" + "\n".join(
         oe.base.function_assertion(body) for body in functions.values()
     )
@@ -305,6 +330,7 @@ def payload(direction):
             oe_sql,
             readers[OE_GRAPH],
             application_reader(),
+            *prompt_readers().values(),
             *(rd_reader(n) for n in rd.CHANGED),
         ]
     else:
@@ -312,6 +338,8 @@ def payload(direction):
             *(rd.original(n) for n in rd.CHANGED),
             oe.original(OE_GRAPH),
             workflow_functions()[OE_APPLICATION],
+            workflow_functions()[OE_PROVIDER],
+            workflow_functions()[OE_CONSUMPTION],
             workflow_functions()[ROOT_READER],
             f"ALTER TABLE @SCHEMA@.research_workflows DROP CONSTRAINT {ROOT_CHECK};",
             oe.render_downgrade_sql(),
