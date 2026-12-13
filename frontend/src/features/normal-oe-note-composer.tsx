@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type {
   NormalExecutionView,
   NormalOeNoteCapture,
@@ -28,6 +28,7 @@ export function NormalOENoteComposer({
   value: NormalExecutionView;
 }) {
   const execution = value.execution;
+  const bodyId = useId();
   const scope = `normal-oe:${execution.run_id}:${execution.execution_id}`;
   const [token] = useState(() => readSession()?.accessToken);
   const [revoked, setRevoked] = useState(false);
@@ -241,15 +242,14 @@ export function NormalOENoteComposer({
               onChange={(event) => edit("title", event.target.value)}
             />
           </label>
-          <label>
-            Normal note body
-            <textarea
-              value={draft.content.body ?? ""}
-              maxLength={32000}
-              disabled={busy || !!draft.key}
-              onChange={(event) => edit("body", event.target.value)}
-            />
-          </label>
+          <label htmlFor={bodyId}>Normal note body</label>
+          <textarea
+            id={bodyId}
+            value={draft.content.body ?? ""}
+            maxLength={32000}
+            disabled={busy || !!draft.key}
+            onChange={(event) => edit("body", event.target.value)}
+          />
           <pre>{JSON.stringify(draft.content.evidence, null, 2)}</pre>
           <button
             disabled={busy || invalid || !!saved}

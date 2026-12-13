@@ -8,7 +8,7 @@ verification under the existing storage guard.
 from sqlalchemy import select
 from sqlalchemy.orm import load_only
 
-from backend.app.oe_structured_models import OEStructuredSubmission
+from backend.app.oe_structured_models import OEStructuredSpec, OEStructuredSubmission
 from backend.app.oe_workflow_models import OEWorkflowSubmission
 from backend.app.research_workflow_models import (
     ResearchWorkflowRevision,
@@ -17,16 +17,17 @@ from backend.app.research_workflow_models import (
 from backend.app.research_workflow_structured_public import (
     require_structured_workflow_schema,
 )
+from backend.app.structured_factor_models import StructuredStrategyVersion
 from packages.factors.contracts import digest
 from packages.openevolve_structured.workflow_run import WorkflowStructuredRunConfig
 
 
-def require_attachment(session, run, spec, config):
+def _attachment_query(session, run, config):
     require_structured_workflow_schema(session)
     if type(config) is not WorkflowStructuredRunConfig:
         raise ValueError("Exact workflow OE config required")
     # Preserve missing relations and duplicate attachments for the checks below.
-    rows = session.execute(
+    return (
         select(
             OEWorkflowSubmission,
             ResearchWorkflowStage,
@@ -72,10 +73,42 @@ def require_attachment(session, run, spec, config):
             OEWorkflowSubmission.run_id == run.id,
         )
         .limit(2)
-    ).all()
+    )
+
+
+def _one(session, query):
+    rows = session.execute(query).all()
     if len(rows) != 1:
         raise ValueError("Unique actual workflow OE attachment required")
-    row, stage, revision, submission = rows[0]
+    return rows[0]
+
+
+def require_attachment(session, run, spec, config):
+    related = _one(session, _attachment_query(session, run, config))
+    return _validate_attachment(run, spec, config, *related)
+
+
+def read_attached_spec(session, run, config):
+    """Load the spec and seed with their attachment on each fresh fence check."""
+    query = (
+        _attachment_query(session, run, config)
+        .add_columns(OEStructuredSpec, StructuredStrategyVersion)
+        .outerjoin(
+            OEStructuredSpec, OEStructuredSpec.run_id == OEWorkflowSubmission.run_id
+        )
+        .outerjoin(
+            StructuredStrategyVersion,
+            StructuredStrategyVersion.id == OEStructuredSpec.seed_program_version_id,
+        )
+    )
+    *related, spec, seed = _one(session, query)
+    if spec is None or seed is None or spec.submission_id != related[0].submission_id:
+        raise ValueError("Workflow specification or seed missing or misplaced")
+    _validate_attachment(run, spec, config, *related)
+    return spec, seed
+
+
+def _validate_attachment(run, spec, config, row, stage, revision, submission):
     ctx = config.workflow_context
     bound = ctx.inputs.binding
     expected = {
