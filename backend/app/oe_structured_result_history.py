@@ -504,6 +504,26 @@ def _load(session, owner_id, run, config, *, research_schema=cold.RESEARCH_SCHEM
     return closure, research, execution, direct, structured
 
 
+def _add_snapshot_rows(physical, publication, snapshot, owner_id):
+    """Pin the verified RD rows consumed by both candidate reconstructions."""
+    from packages.factors.contracts import digest
+    from packages.factors.execution_snapshot import ExecutionSnapshotManifest
+
+    manifest = ExecutionSnapshotManifest.model_validate_json(
+        canonical_bytes(publication["manifest"])
+    )
+    if (
+        manifest.owner_id != owner_id
+        or manifest.snapshot_id != snapshot.snapshot_id
+        or digest(manifest) != snapshot.manifest_sha256
+    ):
+        raise ValueError("Normal OE snapshot inventory scope differs")
+    rows = manifest.assembled_rows
+    record = physical.add(rows.storage_key, rows.size_bytes)
+    if (record["sha256"], record["size_bytes"]) != (rows.sha256, rows.size_bytes):
+        raise ValueError("Normal OE snapshot inventory bytes differ")
+
+
 def _add_declared_source_inventory(physical, direct, config, owner_id, research_schema):
     """Bind every retained original byte before the full source reconstruction."""
     datasets = direct["tables"]["dataset_versions"]
@@ -722,6 +742,10 @@ def read_result_in_session(session, settings, *, owner_id, execution_id):
             session, owner_id, config.fixed_inputs.snapshot_id, settings
         )
         physical = _Physical(settings.storage_root)
+        publication = _one(
+            snapshots["tables"]["factor_execution_snapshot_publications"]
+        )
+        _add_snapshot_rows(physical, publication, snapshot, owner_id)
         for admission in admissions:
             physical.process(owner_id, UUID(admission["id"]))
         for obj in research["tables"]["research_objects"]:
@@ -829,7 +853,6 @@ def read_result_in_session(session, settings, *, owner_id, execution_id):
             or snapshot.snapshot_id != execution.snapshot_id
         ):
             fail()
-        publication = snapshots["tables"]["factor_execution_snapshot_publications"][0]
         version = session.scalar(
             select(FactorVersion).filter_by(
                 owner_id=owner_id, id=snapshot.factor_version_id

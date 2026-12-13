@@ -20,6 +20,32 @@ def test_missing_native_guard_is_not_a_caller_grant(tmp_path):
         service._Physical(tmp_path)
 
 
+def test_selected_snapshot_inventory_binds_scope_and_actual_rows():
+    from packages.factors.contracts import digest
+    from tests.factors.test_execution_snapshot_contract import manifest
+
+    source = manifest()
+    publication = {"manifest": source.model_dump(mode="json")}
+    snapshot = NS(snapshot_id=source.snapshot_id, manifest_sha256=digest(source))
+    rows = source.assembled_rows
+    calls = []
+    record = {"sha256": rows.sha256, "size_bytes": rows.size_bytes}
+
+    def add(key, maximum):
+        calls.append((key, maximum))
+        return record
+
+    physical = NS(add=add)
+    with pytest.raises(ValueError, match="scope"):
+        service._add_snapshot_rows(physical, publication, snapshot, uuid4())
+    assert not calls
+    service._add_snapshot_rows(physical, publication, snapshot, source.owner_id)
+    assert calls == [(rows.storage_key, rows.size_bytes)]
+    record["sha256"] = "f" * 64
+    with pytest.raises(ValueError, match="bytes"):
+        service._add_snapshot_rows(physical, publication, snapshot, source.owner_id)
+
+
 @pytest.mark.parametrize(
     "change",
     [None, "bytes", "extra", "symlink", "hardlink", "directory", "bound", "deadline"],

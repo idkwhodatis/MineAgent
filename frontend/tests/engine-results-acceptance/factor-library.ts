@@ -14,6 +14,10 @@ export async function assertFactorLibraryNavigation(
   const prefix = process.env.E2E_APP_SUBPATH || "";
   const library = `${prefix}/factors/${ids.factorId}/versions/${ids.versionId}`;
   const origin = new URL(page.url()).origin;
+  const releaseNotice = page.getByRole("heading", {
+    name: "Explicit historical result release required",
+    exact: true,
+  });
   const paths = [
     library,
     `${prefix}/api/v1/factors/capabilities`,
@@ -60,6 +64,8 @@ export async function assertFactorLibraryNavigation(
       `/engine-runs/${ids.runId}/snapshots/${ids.snapshotId}(?:\\?.*)?$`,
     ),
   );
+  // The URL changes before the protected read releases its storage guard.
+  await expect(releaseNotice).toBeVisible();
   await page.reload();
   await expect(
     page.getByRole("button", { name: /release/i }).first(),
@@ -79,6 +85,7 @@ export async function assertFactorLibraryNavigation(
       `/engine-runs/${ids.runId}/analyses/${ids.analysisId}(?:\\?.*)?$`,
     ),
   );
+  await expect(releaseNotice).toBeVisible();
   await page.goBack();
   await expect(
     page.getByRole("heading", {
