@@ -102,13 +102,14 @@ def pair():
             code_sha256=program,
             parameters_sha256=program,
         )
+        history.result_sha256 = digest(history.result)
         measurement = StructuredMeasurement(
             execution_id=history.execution_id,
             structured_strategy_version_id=history.structured_strategy_version_id,
             snapshot_id=history.snapshot_id,
             strategy_input_sha256=history.result.strategy_input_sha256,
             market_sha256=history.result.market_sha256,
-            result_sha256=digest(history.result),
+            result_sha256=history.result_sha256,
             objective_sha256="a" * 64,
             total_return_pct=score + 1,
             max_drawdown_pct=1.0,

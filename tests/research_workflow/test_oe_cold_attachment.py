@@ -246,6 +246,7 @@ def test_stalled_workflow_oe_receipt_uses_exact_owned_attachment(declaration, fa
         OEStructuredSpec,
         OEStructuredSubmission,
     )
+    from backend.app.oe_workflow_models import OEWorkflowSubmission
     from backend.app.research_workflow_models import (
         ResearchWorkflowRevision,
         ResearchWorkflowStage,
@@ -300,13 +301,20 @@ def test_stalled_workflow_oe_receipt_uses_exact_owned_attachment(declaration, fa
         (ResearchWorkflowStage, stage.id): stage,
         (ResearchWorkflowRevision, revision.id): revision,
     }
+    selected = {model: obj for (model, _), obj in rows.items()}
+    selected[OEWorkflowSubmission] = attached
     session = NS(
         get=lambda model, identity: rows.get((model, identity)),
         execute=lambda query: NS(
             all=lambda: (
                 []
                 if fault == "missing_attachment"
-                else [(attached, stage, revision, submission)]
+                else [
+                    tuple(
+                        selected[column["entity"]]
+                        for column in query.column_descriptions
+                    )
+                ]
             )
         ),
         scalars=lambda query: NS(

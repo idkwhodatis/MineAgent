@@ -99,16 +99,25 @@ def graph_reads(factory, settings, completed, client, headers, foreign, owner):
     from backend.app.research_workflow_oe_terminal import read_oe_terminal_in_session
     from packages.factors.contracts import canonical_bytes
 
-    paths = list(_paths(factory, owner, completed.workflow_id))
+    paths = _paths(factory, owner, completed.workflow_id)
     normal = f"/api/v1/engine-runs/structured-search/runs/{completed.oe_run_id}"
-    paths.append(normal)
-    paths.extend(normal + f"/executions/{eid}" for eid in completed.execution_ids)
+    assert normal in paths
+    executions = tuple(normal + f"/executions/{eid}" for eid in completed.execution_ids)
+    # create_released_notes releases only the first execution.
+    assert len(executions) == 2
     metadata = {}
-    for path in paths:
+    for path in (*paths, *executions):
         response = client.get(path, headers=headers)
-        assert response.status_code in {200, 409}, (path, response.text)
+        body = response.json()
+        if path == executions[1]:
+            assert response.status_code == 409, (path, response.text)
+            assert body["code"] == "engine_result_release_required"
+            # The correlation ID identifies this HTTP request, not stored evidence.
+            assert body.pop("correlation_id") == response.headers["X-Correlation-ID"]
+        else:
+            assert response.status_code == 200, (path, response.text)
         assert client.get(path, headers=foreign).status_code == 404
-        metadata[path] = (response.status_code, canonical_bytes(response.json()))
+        metadata[path] = (response.status_code, canonical_bytes(body))
     with historical_session(factory, owner, settings) as session:
         terminal = read_oe_terminal_in_session(
             session, owner, completed.workflow_id, completed.oe_stage_id, settings

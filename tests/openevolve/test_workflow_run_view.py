@@ -20,7 +20,10 @@ from tests.openevolve.test_workflow_run import config as context_config
 
 def arranged():
     session, run, declaration, _budget = view_graph()
-    from backend.app.oe_structured_models import OEStructuredSpec
+    from backend.app.oe_structured_models import (
+        OEStructuredSpec,
+        OEStructuredSubmission,
+    )
 
     spec = session.get(OEStructuredSpec, run.id)
     raw = dict(run.config)
@@ -125,15 +128,21 @@ def arranged():
     session.scalars = lambda query: NS(all=lambda: ["032_normal_oe_note_pins"])
 
     def execute(query):
-        related = (
-            attachment,
-            stage if attachment.stage_id == stage.id else None,
-            revision,
-            declaration,
+        selected = {
+            OEWorkflowSubmission: attachment,
+            ResearchWorkflowStage: stage if attachment.stage_id == stage.id else None,
+            ResearchWorkflowRevision: revision,
+            OEStructuredSubmission: declaration,
+            OEStructuredSpec: spec,
+            StructuredStrategyVersion: seed,
+        }
+        return NS(
+            all=lambda: [
+                tuple(
+                    selected[column["entity"]] for column in query.column_descriptions
+                )
+            ]
         )
-        if len(query.column_descriptions) == 6:
-            related += (spec, seed)
-        return NS(all=lambda: [related])
 
     session.execute = execute
     return session, run, declaration, attachment
