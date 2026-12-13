@@ -258,9 +258,7 @@ def test_claim_uses_persisted_profile_with_full_fresh_observer(
     }
     cli = SimpleNamespace(
         _inspect=Mock(return_value=document),
-        _command=Mock(
-            return_value=(0, b"PID UID PPID PIDNS COMMAND\n100 0 1 42 python\n")
-        ),
+        top=Mock(return_value=b"PID UID PPID PIDNS COMMAND\n100 0 1 42 python\n"),
     )
     monkeypatch.setattr(
         module,
@@ -275,7 +273,7 @@ def test_claim_uses_persisted_profile_with_full_fresh_observer(
     )
     monkeypatch.setattr(module, "utcnow", lambda: now + timedelta(seconds=1))
     monkeypatch.setattr(daemon.time, "monotonic", lambda: 10.0)
-    monkeypatch.setattr(daemon, "DockerSupervisor", lambda _: cli)
+    monkeypatch.setattr(daemon, "DaemonReader", lambda _: cli)
     hosts = Mock(return_value=host)
     monkeypatch.setattr(daemon, "_host_snapshot", hosts)
     persist = Mock(return_value=admission)

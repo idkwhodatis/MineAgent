@@ -345,7 +345,7 @@ def test_queue_diagnostic_preserves_exception_and_redacts_unknown_codes(
     }
     observed_failure(lambda: observer._observe(**{**parameters, "pid": -1}), "unknown")
     with monkeypatch.context() as patcher:
-        patcher.setattr(observer, "DockerSupervisor", lambda _: object())
+        patcher.setattr(observer, "DaemonReader", lambda _: object())
         patcher.setattr(observer, "time", SimpleNamespace(monotonic=lambda: 2))
         observed_failure(lambda: observer._observe(**parameters), "deadline")
 

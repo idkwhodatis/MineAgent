@@ -72,7 +72,7 @@ class DaemonReader:
         except (OSError, http.client.HTTPException, ValueError, RecursionError):
             raise DaemonReadError() from None
 
-    def inspect(self, cid):
+    def _inspect(self, cid):
         return self._read(cid, top=False)
 
     def top(self, cid):

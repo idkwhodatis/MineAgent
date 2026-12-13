@@ -33,7 +33,7 @@ def test_fresh_fixed_local_inspect_and_top_reads(daemon):
     reader, stream, respond = daemon
     cid = "d" * 64
     respond({"Id": cid})
-    assert reader.inspect(cid) == {"Id": cid}
+    assert reader._inspect(cid) == {"Id": cid}
     header, *rows = predecessor.RAW.decode().splitlines()
     respond({"Titles": header.split(), "Processes": [r.split() for r in rows]})
     assert reader.top(cid) == predecessor.RAW
@@ -89,7 +89,7 @@ def test_two_complete_snapshots_share_only_outer_inspects(batch):
     assert tuple(i.host_pid for i in identities) == (100, 101, 102)
     assert tuple(i.start_ticks for i in identities) == (500, 501, 502)
     assert {i.pid_namespace for i in identities} == {"pid:[4026532777]"}
-    assert batch.cli.inspect.call_count == batch.cli.top.call_count == 2
+    assert batch.cli._inspect.call_count == batch.cli.top.call_count == 2
     assert [call.args[0] for call in batch.host.call_args_list] == [
         100,
         101,
@@ -211,7 +211,7 @@ def test_unit_drift_rejected_at_either_inspect(batch, field, value, when):
         bad[field] = value
     else:
         bad["State"][field] = value
-    batch.cli.inspect.side_effect = (
+    batch.cli._inspect.side_effect = (
         [bad, batch.document] if when == "before" else [batch.document, bad]
     )
     with pytest.raises(ProcessError):
@@ -243,5 +243,5 @@ def test_original_deadline_checked_throughout_batch(batch, monkeypatch, late_at)
 def test_invalid_member_inventory_fails_before_io(batch, controller, worker):
     with pytest.raises(ProcessError):
         batch.value.observe_members(controller, worker)
-    batch.cli.inspect.assert_not_called()
+    batch.cli._inspect.assert_not_called()
     batch.cli.top.assert_not_called()

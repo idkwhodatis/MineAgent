@@ -51,7 +51,7 @@ def observer(monkeypatch):
         "State": {"Running": True, "Status": "running", "Pid": 100},
     }
     cli = SimpleNamespace(
-        inspect=Mock(return_value=document), top=Mock(return_value=RAW)
+        _inspect=Mock(return_value=document), top=Mock(return_value=RAW)
     )
     monkeypatch.setattr(module, "DaemonReader", lambda _: cli)
     hosts = {
@@ -75,7 +75,7 @@ def test_observe_pair_real_inode_semantics_and_fixed_argv(observer):
     assert leader.pid_namespace == child.pid_namespace == "pid:[4026532777]"
     assert child.ppid == leader.host_pid and child.start_ticks == 501
     observer.cli.top.assert_called_once_with("d" * 64)
-    assert observer.cli.inspect.call_count == 2
+    assert observer.cli._inspect.call_count == 2
     assert observer.host.call_count == 4
     assert observer.value.observe(100) == leader
 
@@ -98,7 +98,7 @@ def test_changed_unit_rejected(observer, change):
 
 
 def test_changed_after_daemon_snapshot_rejected(observer):
-    observer.cli.inspect.side_effect = [
+    observer.cli._inspect.side_effect = [
         observer.document,
         {**observer.document, "Id": "e" * 64},
     ]
@@ -166,7 +166,7 @@ def test_context_exact_types_before_any_daemon(observer, field, value):
     args[field] = value
     with pytest.raises(ProcessError):
         module.observe_identity(**args)
-    observer.cli.inspect.assert_not_called()
+    observer.cli._inspect.assert_not_called()
 
 
 @pytest.mark.parametrize(

@@ -24,6 +24,7 @@ from packages.rdagent_adapter.controller_profile import (
 from packages.research_runtime.process_contracts import ProcessError
 from runtimes.rdagent_operational.peer import KernelIdentity
 from runtimes.research_supervisor.daemon_reader import MAX_PROCESSES, DaemonReader
+from runtimes.research_supervisor.daemon_reader import TOP_FIELDS as TOP_FIELDS  # noqa: PLC0414
 
 MAX_TOP_BYTES = 16384
 
@@ -113,7 +114,7 @@ def _host_snapshot(pid):
 
 
 def _inspect(cli, container_id, image_id, leader_pid):
-    doc = cli.inspect(container_id)
+    doc = cli._inspect(container_id)
     if (
         type(doc) is not dict
         or doc.get("Id") != container_id

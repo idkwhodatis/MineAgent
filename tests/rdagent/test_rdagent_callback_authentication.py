@@ -192,7 +192,7 @@ def test_expiry_during_db_load_is_still_rejected_by_full_observer(
     with pytest.raises(ProcessError, match="rd_controller_daemon_identity"):
         invoke(callback)
     assert callback.events == ["enter", "records", "kernel"]
-    cli.inspect.assert_not_called()
+    cli._inspect.assert_not_called()
 
 
 @pytest.mark.parametrize("index", [0, 1, 2])
