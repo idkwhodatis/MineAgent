@@ -1,4 +1,4 @@
-"""Actual032g finite workflow baseline, not candidate or full acceptance proof.
+"""Actual032h finite workflow baseline, not candidate or full acceptance proof.
 
 Own disposable databases and storage; the existing actual browser/RD/OE bridge
 must succeed without simulated children, changed deadlines or SQL candidates.
@@ -22,19 +22,19 @@ from workflow_structured_stage_fixture import (
 pytestmark = pytest.mark.postgres
 
 
-def test_actual_current032g_workflow_completes_with_readonly_graph_checks(
+def test_actual_current032h_workflow_completes_with_readonly_graph_checks(
     drill_databases, tmp_path, monkeypatch
 ):
     if os.environ.get("MINEAGENT_WORKFLOW_CURRENT_HEAD_REQUIRED") != "1":
-        pytest.fail("Explicit actual032g workflow baseline required", pytrace=False)
+        pytest.fail("Explicit actual032h workflow baseline required", pytrace=False)
     import test_backup_restore as legacy
 
     from workers.research.workflow_tick import drive_one
 
     source = legacy._engine(drill_databases.source)
     try:
-        legacy._upgrade(source, "032g_schema_keyset_cost")
-        storage = tmp_path / "current032g-workflow-source"
+        legacy._upgrade(source, "032h_provider_row_checks")
+        storage = tmp_path / "current032h-workflow-source"
         storage.mkdir(mode=0o700)
         settings = legacy._note_settings(source, storage)
         with actual_environment(source, settings, monkeypatch) as env:
@@ -67,7 +67,7 @@ def test_actual_current032g_workflow_completes_with_readonly_graph_checks(
                 connection.exec_driver_sql("SET TRANSACTION READ ONLY")
                 assert connection.exec_driver_sql(
                     "SELECT version_num FROM alembic_version"
-                ).all() == [("032g_schema_keyset_cost",)]
+                ).all() == [("032h_provider_row_checks",)]
                 assert (
                     connection.execute(
                         text("SELECT status FROM research_workflows WHERE id=:id"),

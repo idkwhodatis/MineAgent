@@ -14,7 +14,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "tests/runner/experimental_integration_partition.json"
-MANIFEST_SHA256 = "ad27df11f2d71f50ae1441ae19af549951a160f00ccce596c1b5b2a8eac24990"
+MANIFEST_SHA256 = "a16795873f2ea13ec444ae68516029b045322d0c22d36b559ff59bc21575b8bf"
 OLD_COMMENT = """        # These exact runtime modules run on this same head in the dedicated
         # image-building workflows; no PostgreSQL-only module is excluded.
 """
@@ -105,7 +105,7 @@ def validate(data=None, *, workflows=None, inventory=None):
                 )
                 assert "assert len(cases)==1" in block
                 assert (
-                    "assert {case.get('name') for case in cases}=={'test_actual_current032g_workflow_completes_with_readonly_graph_checks'}"
+                    "assert {case.get('name') for case in cases}=={'test_actual_current032h_workflow_completes_with_readonly_graph_checks'}"
                     in block
                 )
                 assert (
@@ -114,7 +114,7 @@ def validate(data=None, *, workflows=None, inventory=None):
                 )
                 covered.append(
                     module
-                    + "::test_actual_current032g_workflow_completes_with_readonly_graph_checks"
+                    + "::test_actual_current032h_workflow_completes_with_readonly_graph_checks"
                 )
         assert Counter(covered) == Counter(expected)
     return modules

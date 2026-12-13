@@ -51,7 +51,7 @@ def test_actual_declared_upload_rd_release_and_normal_structured_oe(
 
     engine = legacy._engine(drill_databases.source)
     try:
-        legacy._upgrade(engine, "030_declared_upload_basket")
+        legacy._upgrade(engine, "032h_provider_row_checks")
         storage = tmp_path / "declared-upload-flow"
         storage.mkdir(mode=0o700)
         settings = legacy._note_settings(engine, storage)
@@ -67,7 +67,7 @@ def test_actual_declared_upload_rd_release_and_normal_structured_oe(
             execution_ids=completed.execution_ids,
             responses=completed.disclosed.responses,
             receipts=completed.disclosed.receipts,
-            expected_revision="030_declared_upload_basket",
+            expected_revision="032h_provider_row_checks",
         )
     finally:
         engine.dispose()

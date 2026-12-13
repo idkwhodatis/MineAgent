@@ -28,7 +28,7 @@ def literal():
 def test_literal_exact_verified_renderer_and_single_successor():
     value = literal()
     assert value["revision"] == "029_research_workflow"
-    assert REQUIRED_SCHEMA_REVISION == "032g_schema_keyset_cost"
+    assert REQUIRED_SCHEMA_REVISION == "032h_provider_row_checks"
     successor = ast.parse(
         Path("backend/alembic/versions/030_declared_upload_basket.py").read_text()
     )

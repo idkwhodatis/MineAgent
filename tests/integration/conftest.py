@@ -104,6 +104,16 @@ def postgres_engine(postgres_url: URL) -> Iterator[Engine]:
 
 @pytest.fixture
 def migrated_engine(postgres_engine: Engine) -> Engine:
+    return _migrate(postgres_engine, "head")
+
+
+@pytest.fixture
+def keyset_engine(postgres_engine: Engine) -> Engine:
+    """Keep the frozen 032g SQL experiments on their exact predecessor."""
+    return _migrate(postgres_engine, "032g_schema_keyset_cost")
+
+
+def _migrate(postgres_engine: Engine, revision: str) -> Engine:
     from alembic import command
     from alembic.config import Config
 
@@ -111,7 +121,7 @@ def migrated_engine(postgres_engine: Engine) -> Engine:
     config.set_main_option("script_location", str(ROOT / "backend" / "alembic"))
     with postgres_engine.begin() as connection:
         config.attributes["connection"] = connection
-        command.upgrade(config, "head")
+        command.upgrade(config, revision)
     return postgres_engine
 
 

@@ -249,7 +249,7 @@
     "tests/integration/test_rd_admission_expiry_roles.py::test_observation_role_preserves_original_pulse_cancel_and_pause[032g-pause_requested]"
   ],
   "heartbeat_native": [
-    "tests/integration/test_workflow_ticketed_admission_trial.py::test_actual_current032g_workflow_with_ticketed_admission_trial"
+    "tests/integration/test_workflow_ticketed_admission_trial.py::test_actual_current032h_workflow_with_ticketed_admission_trial"
   ],
   "reverse_heartbeat": [
     "tests/integration/test_reverse_heartbeat_candidate.py::test_candidate_pure_timestamp_commit_and_exact_original_restore[032g]",

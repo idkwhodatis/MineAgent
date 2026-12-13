@@ -1,11 +1,11 @@
-"""Isolated actual current032g trial; original native baseline stays separate."""
+"""Isolated actual current032h trial; original native baseline stays separate."""
 
 import os
 
 import pytest
 from test_backup_restore import drill_databases as drill_databases  # noqa: PLC0414
 from test_workflow_current_head_baseline import (
-    test_actual_current032g_workflow_completes_with_readonly_graph_checks as _original_baseline,
+    test_actual_current032h_workflow_completes_with_readonly_graph_checks as _original_baseline,
 )
 
 from tests.sql_probes.rd_native_admission_trial import (
@@ -16,7 +16,7 @@ from tests.sql_probes.rd_native_admission_trial import (
 pytestmark = pytest.mark.postgres
 
 
-def test_actual_current032g_workflow_with_ticketed_admission_trial(
+def test_actual_current032h_workflow_with_ticketed_admission_trial(
     drill_databases, tmp_path, monkeypatch
 ):
     if os.environ.get("MINEAGENT_TICKETED_NATIVE_TRIAL_REQUIRED") != "1":

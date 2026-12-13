@@ -31,6 +31,11 @@ CURRENT = "032g_schema_keyset_cost"
 PREVIOUS = "032f_shared_validation_cost"
 
 
+@pytest.fixture
+def migrated_engine(keyset_engine):
+    return keyset_engine
+
+
 def migration():
     spec = importlib.util.spec_from_file_location(
         "schema032g", ROOT / "backend/alembic/versions/032g_schema_keyset_cost.py"

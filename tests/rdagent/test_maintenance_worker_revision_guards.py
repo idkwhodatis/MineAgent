@@ -18,7 +18,8 @@ PENULTIMATE = "032c_oe_provider_table_checks"
 EARLIER = "032d_rd_validation_cost"
 OLD = "032e_rd_workflow_cost"
 SHARED = "032f_shared_validation_cost"
-CURRENT = "032g_schema_keyset_cost"
+KEYSET = "032g_schema_keyset_cost"
+CURRENT = "032h_provider_row_checks"
 INVALID = (
     [],
     ["032b_future"],
@@ -63,6 +64,7 @@ def test_configured_profiles_inherit_exact_maintenance_and_reject_unknown_heads(
             EARLIER,
             OLD,
             SHARED,
+            KEYSET,
             CURRENT,
         ):
             require_controller_revision(session([revision]), config)
@@ -80,6 +82,7 @@ def test_maintained_controller_inherits_exact_maintenance_only():
         EARLIER,
         OLD,
         SHARED,
+        KEYSET,
         CURRENT,
     ):
         require_maintained_revision(session([revision]))
@@ -128,7 +131,11 @@ def test_every_worker_predecessor_gate_preserves_closed_maintenance_membership()
             current = [CURRENT] if previous == [SHARED] else CURRENT
             older = [OLD] if previous == [SHARED] else OLD
             assert values.count(current) == 1
-            assert values.index(current) == values.index(previous) + 1
+            keyset = [KEYSET] if previous == [SHARED] else KEYSET
+            assert values[values.index(previous) + 1 : values.index(previous) + 3] == (
+                keyset,
+                current,
+            )
             assert current in values and previous in values and older in values
             assert all(versions not in values for versions in INVALID)
             found[path.name] = found.get(path.name, 0) + 1
@@ -140,7 +147,7 @@ def test_recovery_queue_membership_preserves_both_exact_successor_families():
     from workers.research.queue_recovery import OE_REVISIONS, RD_REVISIONS
 
     for revisions in (OE_REVISIONS, RD_REVISIONS):
-        assert revisions[-3:] == (OLD, SHARED, CURRENT)
+        assert revisions[-4:] == (OLD, SHARED, KEYSET, CURRENT)
         assert len(revisions) == len(set(revisions))
         assert "032g" not in revisions and CURRENT + "_future" not in revisions
 
@@ -156,6 +163,7 @@ def test_oe_dispatch_maintenance_reaches_existing_binding_check():
         EARLIER,
         OLD,
         SHARED,
+        KEYSET,
         CURRENT,
     ):
         with pytest.raises(DomainError) as caught:

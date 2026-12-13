@@ -1,7 +1,7 @@
 """Same actual workflow graph before/after032g and an independent cold restore.
 
 No admission, provider, child execution, release or note writes happen here.
-The caller has already completed the exact031/032 restore and032f outbox gates.
+The caller has already completed the control and provider restore and032f outbox gates.
 """
 
 import hashlib

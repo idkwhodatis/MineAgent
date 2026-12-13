@@ -4,6 +4,7 @@ import json
 import time
 from uuid import UUID
 
+import pytest
 from sqlalchemy import text
 from sqlalchemy.orm import sessionmaker
 
@@ -14,6 +15,11 @@ from tests.integration.test_row_validation_invariants import (
     execute_sql,
     queued_provider_request,
 )
+
+
+@pytest.fixture
+def migrated_engine(keyset_engine):
+    return keyset_engine
 
 
 def test_current_head_workflow_queued_graph_equivalence_and_commit_cost(

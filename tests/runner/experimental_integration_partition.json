@@ -234,13 +234,13 @@
     {
       "module": "tests/integration/test_workflow_current_head_baseline.py",
       "nodes": [
-        "tests/integration/test_workflow_current_head_baseline.py::test_actual_current032g_workflow_completes_with_readonly_graph_checks"
+        "tests/integration/test_workflow_current_head_baseline.py::test_actual_current032h_workflow_completes_with_readonly_graph_checks"
       ],
       "coverage": [
         {
           "workflow": "mineagent-workflow-populated-proof.yml",
-          "step": "Require actual current032g finite workflow baseline",
-          "sha256": "db12d2e56e647cdc4844b45224ac09df335f0cb8c266173bad7bd67a5ca1a4e8",
+          "step": "Require actual current032h finite workflow baseline",
+          "sha256": "1d79a1a8728cb6646c0c5180583052ce9e9808e34787a68d27bcc9ceae9dc1df",
           "group": null
         }
       ]
@@ -292,13 +292,13 @@
     {
       "module": "tests/integration/test_workflow_ticketed_admission_trial.py",
       "nodes": [
-        "tests/integration/test_workflow_ticketed_admission_trial.py::test_actual_current032g_workflow_with_ticketed_admission_trial"
+        "tests/integration/test_workflow_ticketed_admission_trial.py::test_actual_current032h_workflow_with_ticketed_admission_trial"
       ],
       "coverage": [
         {
           "workflow": "mineagent-workflow-populated-proof.yml",
           "step": "Require isolated actual workflow scheduling trial",
-          "sha256": "3234f5709140df2f4f01eb9dff0c90fb13762f78778057c19ad25aa0bd6d0384",
+          "sha256": "30dde5404bce7c864a083ea9e4cf1c52bdc833288ed8a7066e88b527ee3665c5",
           "group": "heartbeat_native"
         }
       ]

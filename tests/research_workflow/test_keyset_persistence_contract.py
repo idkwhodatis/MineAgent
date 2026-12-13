@@ -33,23 +33,26 @@ def test_historical_gates_precede_same_graph_upgrade_and_third_independent_resto
     ).read_text()
     stages = (
         'legacy._upgrade(source, "031_workflow_structured_stage")',
+        "assert_unavailable_before032(env)",
+        'assert manifest["schema_revision"] == "031_workflow_structured_stage"',
+        'legacy._upgrade(source, "032_normal_oe_note_pins")',
+        'legacy._upgrade(source, "032h_provider_row_checks")',
         "completed = run_bridge(env, source, tmp_path)",
         "assert_restore(drill_databases",
-        'legacy._upgrade(source, "032_normal_oe_note_pins")',
         "notes = create_released_notes(env, completed)",
         "assert_notes_restore(\n",
-        'legacy._upgrade(source, "032f_shared_validation_cost")',
+        'legacy._downgrade(source, "032f_shared_validation_cost")',
         "assert_native_workflow_outbox_retained(source, completed.oe_run_id)",
         "assert_upgrade_and_restore(\n",
     )
     positions = [source.index(stage) for stage in stages]
     assert positions == sorted(positions)
     assert source.count("run_bridge(env, source, tmp_path)") == 1
-    assert source.count("yield from drill_databases.__wrapped__()") == 2
+    assert source.count("yield from drill_databases.__wrapped__()") == 3
     assert "keyset_restore_databases.restored" in source
     assert "note_restore_databases.restored" in source
     assert "drill_databases.restored" in source
-    assert ")\n                == 3" in source
+    assert ")\n                == 4" in source
     helper = (ROOT / "tests/integration/workflow_keyset_upgrade.py").read_text()
     assert 'CURRENT = "032g_schema_keyset_cost"' in helper
     assert 'PREDECESSOR = "032f_shared_validation_cost"' in helper

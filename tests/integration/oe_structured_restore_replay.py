@@ -90,6 +90,7 @@ def assert_normal_restore(
         "032e_rd_workflow_cost",
         "032f_shared_validation_cost",
         "032g_schema_keyset_cost",
+        "032h_provider_row_checks",
     }
     ids = tuple(execution_ids)
     assert ids and len(ids) == len(set(ids))
@@ -134,6 +135,7 @@ def assert_normal_restore(
             "032e_rd_workflow_cost",
             "032f_shared_validation_cost",
             "032g_schema_keyset_cost",
+            "032h_provider_row_checks",
         }:
             assert "declared_upload_closure" in keys
         assert keys == {key for key in after if key.endswith("_closure")}

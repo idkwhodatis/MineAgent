@@ -118,7 +118,7 @@ def test_current_head_baseline_exact_inline_xml_gate_still_rejects_bad_results()
         partition.ROOT / ".github/workflows/mineagent-workflow-populated-proof.yml"
     ).read_text()
     block = source.split(
-        "      - name: Require actual current032g finite workflow baseline\n", 1
+        "      - name: Require actual current032h finite workflow baseline\n", 1
     )[1].split("      - name:", 1)[0]
     code = textwrap.dedent(
         block.split("python - <<'PYRESULT'\n", 1)[1].split("          PYRESULT", 1)[0]
@@ -128,7 +128,7 @@ def test_current_head_baseline_exact_inline_xml_gate_still_rejects_bad_results()
     compiled = compile(
         ast.Module(body=checks, type_ignores=[]), "<baseline-junit-contract>", "exec"
     )
-    name = "test_actual_current032g_workflow_completes_with_readonly_graph_checks"
+    name = "test_actual_current032h_workflow_completes_with_readonly_graph_checks"
     valid = ET.Element("testcase", name=name)
     exec(compiled, {"cases": [valid]})  # noqa: S102 - exact fixed workflow assertions
     for cases in ([], [valid, valid], [ET.Element("testcase", name="missing")]):

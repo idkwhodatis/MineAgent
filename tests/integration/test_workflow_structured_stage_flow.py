@@ -1,9 +1,8 @@
-"""Required actual031 HTTP-created RD→released checkpoint→OE→cold restore gate.
+"""Restore the 031 control state, then run the provider bridge on current SQL.
 
-After that proof, the same real graph is upgraded to032 for typed notes and a
-second fresh restore, followed by032f outbox guards and the same graph upgraded
-to032g with a third independent restore; no extra model/engine calls. The successful root is browser-created. Runtime tests never skip when their mandatory flag or
-pinned images/SDK are absent. Local collection is not execution acceptance.
+The completed graph requires the 032a terminal checks and 032c provider tables.
+Restore it before release, after adding notes, and again after a populated
+032f to 032g upgrade. All restores use separate destinations.
 """
 
 import os
@@ -34,8 +33,14 @@ def keyset_restore_databases():
     yield from drill_databases.__wrapped__()
 
 
+@pytest.fixture
+def control_restore_databases():
+    yield from drill_databases.__wrapped__()
+
+
 def test_actual_final_rd_checkpoint_drives_one_oe_stage_and_exact031_restore(
     drill_databases,
+    control_restore_databases,
     note_restore_databases,
     keyset_restore_databases,
     tmp_path,
@@ -77,10 +82,6 @@ def test_actual_final_rd_checkpoint_drives_one_oe_stage_and_exact031_restore(
                 assert current.json()["status"] == state
                 no_engine_child(env.factory, wid)
             assert env.rd_calls == env.oe_calls == []
-            completed = run_bridge(env, source, tmp_path)
-            assert_restore(drill_databases, tmp_path, source, env, completed)
-            # Preserve the exact031 non-disclosure/restore proof above before
-            # activating new note grammar on the same actual successful graph.
             from dataclasses import replace
 
             from normal_oe_note_flow import (
@@ -88,10 +89,24 @@ def test_actual_final_rd_checkpoint_drives_one_oe_stage_and_exact031_restore(
                 assert_unavailable_before032,
                 create_released_notes,
             )
+            from test_neutral_restore import _roundtrip
 
-            assert_unavailable_before032(env, completed)
-            call_counts = (len(env.rd_calls), len(env.oe_calls))
+            assert_unavailable_before032(env)
+            control_root = tmp_path / "control-roundtrip"
+            control_root.mkdir(mode=0o700)
+            manifest = _roundtrip(
+                replace(control_restore_databases, source=drill_databases.source),
+                control_root,
+                source,
+                env.settings.storage_root,
+                control_root / "restored",
+            )
+            assert manifest["schema_revision"] == "031_workflow_structured_stage"
             legacy._upgrade(source, "032_normal_oe_note_pins")
+            legacy._upgrade(source, "032h_provider_row_checks")
+            completed = run_bridge(env, source, tmp_path)
+            assert_restore(drill_databases, tmp_path, source, env, completed)
+            call_counts = (len(env.rd_calls), len(env.oe_calls))
             notes = create_released_notes(env, completed)
             note_root = tmp_path / "normal-note-roundtrip"
             note_root.mkdir(mode=0o700)
@@ -102,13 +117,13 @@ def test_actual_final_rd_checkpoint_drives_one_oe_stage_and_exact031_restore(
                 env,
                 completed,
                 notes,
+                expected_revision="032h_provider_row_checks",
             )
             assert (len(env.rd_calls), len(env.oe_calls)) == call_counts
-            # Keep both historical runtime/restore proofs unchanged. Reuse their
-            # genuine v2 success for the new retained-outbox reverse regression.
+            # Recheck the populated graph with the predecessor validators.
             from oe_outbox_guard_native import assert_native_workflow_outbox_retained
 
-            legacy._upgrade(source, "032f_shared_validation_cost")
+            legacy._downgrade(source, "032f_shared_validation_cost")
             assert_native_workflow_outbox_retained(source, completed.oe_run_id)
             assert (len(env.rd_calls), len(env.oe_calls)) == call_counts
             from workflow_keyset_upgrade import assert_upgrade_and_restore
@@ -117,11 +132,12 @@ def test_actual_final_rd_checkpoint_drives_one_oe_stage_and_exact031_restore(
                 len(
                     {
                         drill_databases.restored,
+                        control_restore_databases.restored,
                         note_restore_databases.restored,
                         keyset_restore_databases.restored,
                     }
                 )
-                == 3
+                == 4
             )
             keyset_root = tmp_path / "keyset-workflow-roundtrip"
             keyset_root.mkdir(mode=0o700)
@@ -133,6 +149,7 @@ def test_actual_final_rd_checkpoint_drives_one_oe_stage_and_exact031_restore(
                 completed,
                 notes,
             )
+            legacy._upgrade(source, "032h_provider_row_checks")
             assert (len(env.rd_calls), len(env.oe_calls)) == call_counts
     finally:
         source.dispose()

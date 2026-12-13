@@ -1,6 +1,6 @@
 """Notes over the existing actual workflow result; no extra engine/model calls.
 
-This helper must run after the original exact031 restore assertions. HTTP writes
+This helper must run after the unreleased result restore assertions. HTTP writes
 are explicit user note/release actions, never fabricated execution or ledger rows.
 """
 
@@ -24,10 +24,11 @@ def capture_path(run_id, execution_id, kind, selector=""):
     )
 
 
-def assert_unavailable_before032(env, completed):
-    path = capture_path(
-        completed.oe_run_id, completed.execution_ids[0], "normal_oe_execution"
-    )
+def assert_unavailable_before032(env):
+    from uuid import uuid4
+
+    # The capability gate must reject even before looking up the execution.
+    path = capture_path(uuid4(), uuid4(), "normal_oe_execution")
     response = env.client.get(path, headers=env.headers)
     assert response.status_code == 409, response.text
     assert response.json()["code"] == "normal_oe_notes_not_installed"

@@ -15,7 +15,8 @@ PENULTIMATE = "032c_oe_provider_table_checks"
 EARLIER = "032d_rd_validation_cost"
 OLD = "032e_rd_workflow_cost"
 SHARED = "032f_shared_validation_cost"
-CURRENT = "032g_schema_keyset_cost"
+KEYSET = "032g_schema_keyset_cost"
+CURRENT = "032h_provider_row_checks"
 
 
 def test_maintenance_preserves_every_existing_capability():
@@ -33,7 +34,8 @@ def test_maintenance_preserves_every_existing_capability():
 
 
 @pytest.mark.parametrize(
-    "revision", [PREVIOUS, LEGACY, OLDER, PENULTIMATE, EARLIER, OLD, SHARED, CURRENT]
+    "revision",
+    [PREVIOUS, LEGACY, OLDER, PENULTIMATE, EARLIER, OLD, SHARED, KEYSET, CURRENT],
 )
 def test_normal_note_gate_accepts_exact_known_maintenance(revision):
     session = SimpleNamespace(scalars=lambda _: SimpleNamespace(all=lambda: [revision]))
@@ -101,7 +103,11 @@ def test_every_backend_predecessor_gate_preserves_exact_append_maintenance():
             if old not in values or len(values) == 1:
                 continue
             assert values.count(current) == 1, path
-            assert values.index(current) == values.index(old) + 1, path
+            keyset = [KEYSET] if old == [SHARED] else KEYSET
+            assert values[values.index(old) + 1 : values.index(old) + 3] == [
+                keyset,
+                current,
+            ], path
             assert "033_safe_workflow_branches" not in values, path
             assert ["033_safe_workflow_branches"] not in values, path
             assert [OLD, CURRENT] not in values, path
@@ -124,7 +130,7 @@ def test_maintenance_receipt_and_contract_grammar_agree_exactly():
     from backend.app.operations_schemas import BackupReceipt
 
     actual = get_args(BackupReceipt.model_fields["schema_revision"].annotation)
-    assert actual[-2:] == (SHARED, CURRENT)
+    assert actual[-3:] == (SHARED, KEYSET, CURRENT)
     assert set(actual) == REVISIONS
     openapi = json.loads(Path("packages/contracts/openapi.json").read_text())
     enum = openapi["components"]["schemas"]["BackupReceipt"]["properties"][

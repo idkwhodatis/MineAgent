@@ -618,7 +618,7 @@ def assert_restore(drill_databases, tmp_path, source, env, completed):
     manifest = _roundtrip(
         drill_databases, tmp_path, source, env.settings.storage_root, target
     )
-    assert manifest["schema_revision"] == "031_workflow_structured_stage"
+    assert manifest["schema_revision"] == "032h_provider_row_checks"
     assert _files(target) == files
     expected = {
         "research_closure": "mineagent.research-restore-closure.v16",

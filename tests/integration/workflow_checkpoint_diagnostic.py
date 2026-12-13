@@ -311,7 +311,46 @@ PINS_032G = {
         "catalog",
     ),
 }
+PINS_032H = {
+    **PINS_032G,
+    "mineagent_oes_spec_check": (
+        "d359daf2e153f640857b7ee62c314980688b06d9c235681f26b5bcc1c40cc2b6",
+        "v",
+        "catalog",
+    ),
+    "mineagent_oes_candidate_check": (
+        "96002ef84fbf7b464501ecab3e6141551747a3c60e1f6a43051b12c0340413c5",
+        "v",
+        "catalog",
+    ),
+    "mineagent_oe_workflow_attachment": (
+        "facc8f8adb0461859da36d33819e54865119f717d036cb92cb536e473c3f6ea2",
+        "v",
+        "schema",
+    ),
+    "mineagent_oes_control_check": (
+        "8d85073bcc0acc5b00ce9d1b95041996265ff0fc7456013becf70a0e2f6afa12",
+        "v",
+        "catalog",
+    ),
+    "mineagent_oes_execution_check": (
+        "9909fb7acd170b19f041eff9982fa55d620a3432bbd78ceac477520ab003e428",
+        "v",
+        "catalog",
+    ),
+    "mineagent_oes_outcome_check": (
+        "61e1ae65c6a69b6b9bb94af7f5f806b2511d8177af799d7b1dcc61f969a879a5",
+        "v",
+        "catalog",
+    ),
+    "mineagent_oes_epoch_check": (
+        "d31df4ffdd9ae627a0481509533c2476afaae8e742e08e1fba6b68b29fdabd98",
+        "v",
+        "catalog",
+    ),
+}
 PINS_BY_REVISION = {
+    "032h_provider_row_checks": PINS_032H,
     "032f_shared_validation_cost": PINS_032F,
     "032g_schema_keyset_cost": PINS_032G,
 }
