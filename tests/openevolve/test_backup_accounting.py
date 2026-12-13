@@ -193,6 +193,40 @@ def test_v8_preserves_prior_protocols_and_accepts_exact_oe(completed, flavor):
     validate(graph(flavor, completed=completed), rd_source=True, openevolve=True)
 
 
+def test_structured_context_requires_successor_and_exact_scope():
+    from tests.openevolve.test_structured_provider_contracts import declared
+
+    *_, context, _ = declared()
+    tables = {name: [] for name in graph()}
+    row = {
+        "id": str(uuid4()),
+        "owner_id": str(context.owner_id),
+        "run_id": str(context.run_id),
+        "attempt_id": str(uuid4()),
+        "generation": 1,
+        "context": context.model_dump(mode="json"),
+        "context_sha256": digest(context),
+    }
+    tables["research_operation_contexts"].append(row)
+    flags = {
+        "rd_source": True,
+        "openevolve": True,
+        "rd_provider": True,
+        "model_bindings": {},
+    }
+    validate(tables, **flags, oe_structured=True)
+    with pytest.raises(ValueError):
+        validate(tables, **flags)
+    for field in ("run_id", "owner_id"):
+        tables["research_operation_contexts"] = [{**row, field: str(uuid4())}]
+        with pytest.raises(ValueError, match="retained scope"):
+            validate(tables, **flags, oe_structured=True)
+    del row["context"]["operation_ordinal"]
+    tables["research_operation_contexts"] = [row]
+    with pytest.raises(ValueError, match="retained scope"):
+        validate(tables, **flags, oe_structured=True)
+
+
 @pytest.mark.parametrize("flags", [{}, {"rd_source": True}])
 def test_historical_versions_reject_oe_context(flags):
     with pytest.raises(ValueError):
