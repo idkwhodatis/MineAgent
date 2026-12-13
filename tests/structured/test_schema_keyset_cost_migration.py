@@ -428,7 +428,7 @@ def test_ci_proof_scope_and_existing_native_gates_are_explicit():
         "python -m pytest tests/rdagent_provider -q -p no:cacheprovider"
         in provider_step
     )
-    assert "assert len(cases)==285" in provider_step
+    assert "assert len(cases)==286" in provider_step
     assert workflow.count("script.schema_keyset_successor_proof --group ") == 2
     for path in (
         "tests/integration/test_schema_keyset_cost_migration.py",
