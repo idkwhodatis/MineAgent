@@ -47,11 +47,24 @@ def test_provider_row_checks_round_trip(keyset_engine):
         assert "mineagent.oe-structured-provider-run.v2" in updated[2]
         assert "mineagent.oe-structured-provider-run.v1" in updated[2]
         assert "mineagent_oes_contract" in updated[2]
-        from packages.factors.contracts import canonical_bytes
+        from packages.factors.contracts import canonical_bytes, digest
         from packages.openevolve_structured.workflow_run import (
             WorkflowStructuredRunConfig,
         )
         from tests.openevolve.test_workflow_run import config as oe_workflow
+
+        template = {
+            "objective": {"initial_cash": 10000.0},
+            "seed_parameters": {"maximum_weight": 0.5, "threshold": 1e-7},
+        }
+        plan_bytes = canonical_bytes({"structured_template": template}).decode()
+        assert migration.TEMPLATE_SHA in readers[migration.OE_ATTACHMENT]
+        assert connection.exec_driver_sql(
+            "SELECT "
+            + migration.TEMPLATE_SHA
+            + " FROM (VALUES (%s)) root(plan_canonical)",
+            (plan_bytes,),
+        ).scalar_one() == digest(template)
 
         # Exercise the installed table predicate with a typed workflow run.
         # No provider, budget, or successful execution rows are manufactured.

@@ -334,7 +334,7 @@ PINS_032H = {
         "catalog",
     ),
     "mineagent_oe_workflow_attachment": (
-        "c7c8d064b6bb5868e519649845b2c99618bb569b45f143bf6da723f8f02dbf23",
+        "aced36e6d94318f99c780cce71130a745b1205df8ef5c746841a82ff350f2082",
         "v",
         "schema",
     ),

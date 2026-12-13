@@ -4,8 +4,8 @@ Docker top's daemon-side ps supplies the real PID namespace inode when host
 readlink is denied by ptrace checks. No namespace value is inferred from NSpid,
 process names or controller claims. Caller must supply immutable host-owned unit
 context. No launch, exec, shell, capability change, or authority issuance occurs.
-The shared CLI has a 10-second per-command ceiling; original-deadline checks reject
-late results but do not claim to interrupt that CLI sooner.
+Each read uses the original deadline and at most ten seconds on the fixed
+local Engine socket. No identity snapshot is shared across observations.
 
 Source: https://github.com/moby/moby/blob/master/daemon/top_unix.go
 The accepted hostile-deadline no-reader proof uses this same fixed top inventory.
@@ -23,11 +23,9 @@ from packages.rdagent_adapter.controller_profile import (
 )
 from packages.research_runtime.process_contracts import ProcessError
 from runtimes.rdagent_operational.peer import KernelIdentity
-from runtimes.research_supervisor.supervisor import DockerSupervisor
+from runtimes.research_supervisor.daemon_reader import MAX_PROCESSES, DaemonReader
 
 MAX_TOP_BYTES = 16384
-MAX_PROCESSES = 64
-TOP_FIELDS = "pid,uid,ppid,pidns,comm"
 
 
 def _fail():
@@ -115,7 +113,7 @@ def _host_snapshot(pid):
 
 
 def _inspect(cli, container_id, image_id, leader_pid):
-    doc = cli._inspect(container_id)
+    doc = cli.inspect(container_id)
     if (
         type(doc) is not dict
         or doc.get("Id") != container_id
@@ -163,13 +161,13 @@ def _observe(
             _fail()
 
     try:
-        cli = DockerSupervisor(image_id)
+        cli = DaemonReader(deadline)
         current()
         _inspect(cli, container_id, image_id, leader_pid)
         current()
         targets = tuple(dict.fromkeys((leader_pid, pid)))
         before = {target: _host_snapshot(target) for target in targets}
-        _, raw = cli._command(["top", container_id, "-eo", TOP_FIELDS])
+        raw = cli.top(container_id)
         current()
         rows = parse_top(raw)
         after = {target: _host_snapshot(target) for target in targets}

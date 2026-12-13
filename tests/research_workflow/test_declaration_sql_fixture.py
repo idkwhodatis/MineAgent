@@ -69,8 +69,10 @@ def test_sql_requires_real_deferred_checks_and_cannot_swallow_other_errors():
     assert sql.count("SET CONSTRAINTS ALL IMMEDIATE;") == 5
     assert (
         sql.count("IF SQLERRM <> 'Workflow immutable finite graph differs' THEN RAISE;")
-        == 3
+        == 2
     )
+    assert sql.count("WHEN check_violation THEN") == 1
+    assert sql.count("rejected IS DISTINCT FROM 'ck_workflow_creation_payloads'") == 1
     assert "revision=revision+1" in sql
     assert "Invalid immutable workflow/CAS transition" in sql
     assert "Rejected diagnostic mutated root" in sql

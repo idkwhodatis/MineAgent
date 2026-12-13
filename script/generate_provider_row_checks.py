@@ -20,6 +20,10 @@ RUN_CHECK = "ck_research_run_legacy_config"
 OE_GRAPH = "mineagent_oes_graph_check"
 OE_SPEC = "mineagent_oes_spec_check"
 OE_ATTACHMENT = "mineagent_oe_workflow_attachment"
+TEMPLATE_SHA = (
+    "encode(sha256(convert_to((root.plan_canonical::json->'structured_template')::text,"
+    "'UTF8')),'hex')"
+)
 ROOT_EXPRESSION = """@SCHEMA@.mineagent_workflow_raw(plan_canonical,plan_sha256,'plan') IS TRUE
  AND @SCHEMA@.mineagent_workflow_raw(creation_canonical,creation_sha256,'create') IS TRUE
  AND @SCHEMA@.mineagent_rd_provider_config(plan_canonical::jsonb->'research_template') IS TRUE"""
@@ -125,6 +129,14 @@ def oe_readers():
         oe.candidate(OE_ATTACHMENT),
         " IF mineagent_workflow_raw(root.plan_canonical,root.plan_sha256,'plan') IS NOT TRUE\n OR p->>'schema_version'",
         " IF p->>'schema_version'",
+    )
+    # RD metadata only allows integer number tokens. The structured objective
+    # and weights contain floats. Extract their original canonical JSON bytes
+    # from the validated plan, as the existing structured spec reader does.
+    binding = oe.base.replace_once(
+        binding,
+        "mineagent_execution_metadata_sha(p->'structured_template')",
+        TEMPLATE_SHA,
     )
     return {OE_SPEC: spec, OE_GRAPH: graph, OE_ATTACHMENT: binding}
 

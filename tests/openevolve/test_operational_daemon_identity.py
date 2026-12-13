@@ -53,7 +53,7 @@ def observer(monkeypatch):
     cli = SimpleNamespace(
         inspect=Mock(return_value=document), top=Mock(return_value=RAW)
     )
-    monkeypatch.setattr(module, "_DaemonReader", lambda _: cli)
+    monkeypatch.setattr(module, "DaemonReader", lambda _: cli)
     hosts = {
         100: (100, 500, "0::/unit\n", 1, (0,) * 4, (0,) * 4),
         101: (101, 501, "0::/unit\n", 100, (65533,) * 4, (65533,) * 4),

@@ -52,9 +52,9 @@ def observer(monkeypatch):
         "State": {"Running": True, "Status": "running", "Pid": 100},
     }
     cli = SimpleNamespace(
-        _inspect=Mock(return_value=document), _command=Mock(return_value=(0, RAW))
+        inspect=Mock(return_value=document), top=Mock(return_value=RAW)
     )
-    monkeypatch.setattr(module, "DockerSupervisor", lambda _: cli)
+    monkeypatch.setattr(module, "DaemonReader", lambda _: cli)
     hosts = {
         100: (100, 500, "0::/unit\n", 1, (0,) * 4, (0,) * 4),
         101: (101, 501, "0::/unit\n", 100, (65533,) * 4, (65533,) * 4),
@@ -75,10 +75,8 @@ def test_observe_pair_real_inode_semantics_and_fixed_argv(observer):
     leader, child = observer.value.observe_pair(101)
     assert leader.pid_namespace == child.pid_namespace == "pid:[4026532777]"
     assert child.ppid == leader.host_pid and child.start_ticks == 501
-    observer.cli._command.assert_called_once_with(
-        ["top", "d" * 64, "-eo", "pid,uid,ppid,pidns,comm"]
-    )
-    assert observer.cli._inspect.call_count == 2
+    observer.cli.top.assert_called_once_with("d" * 64)
+    assert observer.cli.inspect.call_count == 2
     assert observer.host.call_count == 4
     assert observer.value.observe(100) == leader
 
@@ -97,11 +95,11 @@ def test_changed_unit_rejected(observer, change):
         observer.document["State"]["Status"] = "restarting"
     with pytest.raises(ProcessError):
         observer.value.observe(101)
-    observer.cli._command.assert_not_called()
+    observer.cli.top.assert_not_called()
 
 
 def test_changed_after_daemon_snapshot_rejected(observer):
-    observer.cli._inspect.side_effect = [
+    observer.cli.inspect.side_effect = [
         observer.document,
         {**observer.document, "Id": "e" * 64},
     ]
@@ -130,7 +128,7 @@ def test_pid_reuse_or_host_metadata_drift_rejected(observer):
     ],
 )
 def test_daemon_membership_uid_parent_crosschecked(observer, raw):
-    observer.cli._command.return_value = (0, raw)
+    observer.cli.top.return_value = raw
     with pytest.raises(ProcessError):
         observer.value.observe(101)
 
@@ -169,7 +167,7 @@ def test_context_exact_types_before_any_daemon(observer, field, value):
     args[field] = value
     with pytest.raises(ProcessError):
         module.observe_identity(**args)
-    observer.cli._inspect.assert_not_called()
+    observer.cli.inspect.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -245,7 +243,7 @@ def test_profile_excess_rejected_before_daemon_read(observer, profile, seconds):
     )
     with pytest.raises(ProcessError):
         context.observe_pair(101)
-    observer.cli._inspect.assert_not_called()
+    observer.cli.inspect.assert_not_called()
 
 
 def _diagnostic_preserves_parser_and_bounds_output():

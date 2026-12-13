@@ -8,6 +8,7 @@ import pytest
 
 from packages.research_runtime.process_contracts import ProcessError
 from runtimes.openevolve_operational import daemon_identity as module
+from runtimes.research_supervisor import daemon_reader
 from tests.openevolve import test_operational_daemon_identity as predecessor
 
 
@@ -15,8 +16,8 @@ from tests.openevolve import test_operational_daemon_identity as predecessor
 def daemon(monkeypatch):
     stream = MagicMock()
     stream.__enter__.return_value = stream
-    monkeypatch.setattr(module.socket, "AF_UNIX", 1, raising=False)
-    monkeypatch.setattr(module, "_DeadlineSocket", lambda *_: stream)
+    monkeypatch.setattr(daemon_reader.socket, "AF_UNIX", 1, raising=False)
+    monkeypatch.setattr(daemon_reader, "_DeadlineSocket", lambda *_: stream)
 
     def respond(value, status=200):
         body = json.dumps(value).encode()
@@ -25,7 +26,7 @@ def daemon(monkeypatch):
             + body
         )
 
-    return module._DaemonReader(module.time.monotonic() + 60), stream, respond
+    return module.DaemonReader(module.time.monotonic() + 60), stream, respond
 
 
 def test_fresh_fixed_local_inspect_and_top_reads(daemon):
@@ -66,7 +67,7 @@ def test_fresh_fixed_local_inspect_and_top_reads(daemon):
 def test_daemon_reader_rejects_invalid_responses(daemon, status, value):
     reader, stream, respond = daemon
     respond(value, status)
-    with pytest.raises(ProcessError):
+    with pytest.raises(daemon_reader.DaemonReadError):
         reader.top("d" * 64)
     assert stream.connect.call_count == 1
 

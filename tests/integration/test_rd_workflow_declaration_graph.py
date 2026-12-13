@@ -1,4 +1,4 @@
-"""Installed028 initial declarations, not child/provider/process acceptance."""
+"""Initial declarations and immutable graph checks on the installed schema."""
 
 import pytest
 from workflow_declaration_sql_fixture import probe_statements
