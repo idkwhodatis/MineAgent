@@ -278,7 +278,17 @@ test("actual workflow history preserves frozen stages and provenance without new
       ).toBeVisible();
     }
   }
+  // The root heading renders before its separately verified current stage.
+  // Wait for both before requesting child inputs under the same native lock.
+  const current = expected.stages.find(
+    (item) => item.stage_id === before.current_stage!.stage_id,
+  )!;
+  const currentHeading = page.getByRole("heading", {
+    name: `Actual stage ${current.ordinal}: ${current.kind}`,
+    exact: true,
+  });
   await page.reload();
+  await expect(currentHeading).toBeVisible();
   await expect(
     page.getByRole("heading", {
       name: `Workflow ${expected.workflow_id}`,
@@ -322,6 +332,7 @@ test("actual workflow history preserves frozen stages and provenance without new
     await page.reload();
     await expect(frozen).toBeVisible();
     await page.goto(path);
+    await expect(currentHeading).toBeVisible();
     await page.goBack();
     await expect(frozen).toBeVisible();
   }
@@ -347,6 +358,12 @@ test("actual workflow history preserves frozen stages and provenance without new
       name: new RegExp(`^Stage ${retainedStage.ordinal}:`),
     })
     .click();
+  await expect(
+    page.getByRole("heading", {
+      name: `Actual stage ${retainedStage.ordinal}: ${retainedStage.kind}`,
+      exact: true,
+    }),
+  ).toBeVisible();
   await page
     .getByRole("button", {
       name: "Prepare guidance from this observation",

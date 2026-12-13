@@ -437,8 +437,35 @@ def _load(session, owner_id, run, config, *, research_schema=cold.RESEARCH_SCHEM
         )
     )
     from backend.app.oe_structured_source_qualification import require_source_config
+    from packages.openevolve_structured.workflow_run import WorkflowStructuredRunConfig
 
-    require_source_config(source_run["config"])
+    if type(config) is WorkflowStructuredRunConfig:
+        # read_result_in_session verified the attachment, RD terminal checkpoint
+        # and released source under this native guard. Bind the scoped SQL
+        # projection to that exact predecessor as well. Standalone submissions
+        # still require the predecessor-only source policy below.
+        from packages.rdagent_adapter.workflow_config import (
+            WorkflowFactorResearchConfig,
+        )
+
+        ctx = config.workflow_context
+        predecessor = WorkflowFactorResearchConfig.model_validate_json(
+            canonical_bytes(source_run["config"])
+        )
+        binding = predecessor.workflow_inputs.binding
+        if (
+            closure_schema != cold.SCHEMA_V2
+            or ctx.child_run_id != run.id
+            or ctx.snapshot_id != source_id
+            or str(ctx.source_run_id) != publication["run_id"]
+            or predecessor.workflow_child_run_id != ctx.source_run_id
+            or binding.owner_id != owner_id
+            or binding.workflow_id != ctx.inputs.binding.workflow_id
+            or binding.stage_id != ctx.rd_stage_id
+        ):
+            fail()
+    else:
+        require_source_config(source_run["config"])
     if (
         source_run["purpose"] != "factor_research"
         or source_run["engine"] != "rdagent"

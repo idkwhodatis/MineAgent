@@ -458,16 +458,18 @@ test("actual normal results require separate releases and preserve owner isolati
     );
     await release.click();
     expect((await released).status()).toBe(200);
-    const actualResponse = await request.get(api(`${base}/executions/${id}`), {
-      headers,
-    });
-    expect(actualResponse.status()).toBe(200);
-    const actual = (await actualResponse.json()) as NormalExecutionView;
     const panel = page.getByRole("region", {
       name: `${side === "parent" ? "Parent" : "Child"} released normal result`,
       exact: true,
     });
     await expect(panel).toBeVisible();
+    // The browser refetches the verified result after POST. Its native
+    // storage guard must be released before the independent evidence read.
+    const actualResponse = await request.get(api(`${base}/executions/${id}`), {
+      headers,
+    });
+    expect(actualResponse.status()).toBe(200);
+    const actual = (await actualResponse.json()) as NormalExecutionView;
     await expect(
       panel.getByRole("heading", {
         name: "Observed native orders",
