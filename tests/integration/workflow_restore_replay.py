@@ -27,7 +27,14 @@ def _paths(factory, owner_id, workflow_id):
         assert 1 <= len(stages) <= 17
         for stage in stages:
             paths.append(base + f"/stages/{stage.id}")
-            if stage.child_run_id is not None:
+            if stage.kind == "structured_factor_execution":
+                assert stage.child_run_id is not None
+                # Structured runs expose their frozen submission and ordered
+                # execution records through their own metadata routes.
+                run = f"/api/v1/engine-runs/structured-search/runs/{stage.child_run_id}"
+                paths.extend((run, run + "/executions"))
+            elif stage.child_run_id is not None:
+                assert stage.kind == "rd_factor_generation"
                 paths.append(f"/api/v1/engine-runs/{stage.child_run_id}/inputs")
                 paths.append(f"/api/v1/engine-runs/{stage.child_run_id}/history")
         derivations = tuple(

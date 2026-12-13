@@ -561,7 +561,7 @@ def run_bridge(env, engine, tmp_path):
 
 
 def assert_restore(drill_databases, tmp_path, source, env, completed):
-    """Exact031 same actual graph roundtrip, with all live operators disabled."""
+    """Round-trip the populated provider graph with all live operators disabled."""
     import pytest
     import test_backup_restore as legacy
     from oe_structured_restore_replay import _disabled_settings, _inventory
@@ -599,9 +599,17 @@ def assert_restore(drill_databases, tmp_path, source, env, completed):
         assert response.status_code == 200, (path, response.text)
         metadata[path] = canonical_bytes(response.json())
     normal_path = f"/api/v1/engine-runs/structured-search/runs/{completed.oe_run_id}"
-    normal = env.client.get(normal_path, headers=env.headers)
-    assert normal.status_code == 200, normal.text
-    normal_value = normal.json()
+    normal_value = json.loads(metadata[normal_path])
+    records = json.loads(metadata[normal_path + "/executions"])
+    assert {row["execution_id"] for row in records} == {
+        str(eid) for eid in completed.execution_ids
+    }
+    rd_only = [
+        f"/api/v1/engine-runs/{completed.oe_run_id}/{suffix}"
+        for suffix in ("inputs", "history")
+    ]
+    for path in rd_only:
+        assert env.client.get(path, headers=env.headers).status_code == 404
     assert normal_value["schema_version"] == "mineagent.oe-structured-run-view.v2"
     assert normal_value["submission"]["origin"] == "workflow_stage"
     assert normal_value["submission"]["owner_id"] == str(owner)
@@ -610,7 +618,6 @@ def assert_restore(drill_databases, tmp_path, source, env, completed):
     assert "origin_user_id" not in normal_value["submission"]
     assert normal_value["actions"]["cancel"] is False
     assert env.client.get(normal_path, headers=env.foreign).status_code == 404
-    metadata[normal_path] = canonical_bytes(normal_value)
     before_inventory = _inventory(env.factory)
     before = PostgresDatabase(
         source.url.render_as_string(hide_password=False)
@@ -657,6 +664,8 @@ def assert_restore(drill_databases, tmp_path, source, env, completed):
                 )
         with TestClient(create_app(settings=settings, engine=restored)) as client:
             headers, foreign = login(client, env.account), login(client, env.other)
+            for path in rd_only:
+                assert client.get(path, headers=headers).status_code == 404
             for path, raw in metadata.items():
                 response = client.get(path, headers=headers)
                 assert response.status_code == 200, (path, response.text)
