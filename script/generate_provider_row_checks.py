@@ -34,7 +34,27 @@ TEMPLATE_SHA = (
 )
 ROOT_EXPRESSION = """@SCHEMA@.mineagent_workflow_raw(plan_canonical,plan_sha256,'plan') IS TRUE
  AND @SCHEMA@.mineagent_workflow_raw(creation_canonical,creation_sha256,'create') IS TRUE
+ AND @SCHEMA@.mineagent_rd_canonical_json(creation_result_canonical::jsonb,true) IS NOT DISTINCT FROM creation_result_canonical
+ AND @SCHEMA@.mineagent_workflow_payload('created',creation_result_canonical::jsonb) IS TRUE
  AND @SCHEMA@.mineagent_rd_provider_config(plan_canonical::jsonb->'research_template') IS TRUE"""
+COMMAND_KIND = """CASE command_canonical::jsonb->>'schema_version'
+ WHEN 'mineagent.workflow-command.v1' THEN 'command'
+ WHEN 'mineagent.workflow-select-inputs.v1' THEN 'selection'
+ WHEN 'mineagent.workflow-rd-claim.v1' THEN 'claim'
+ WHEN 'mineagent.workflow-oe-claim.v1' THEN 'oe_claim' END"""
+WORKFLOW_CHECKS = {
+    "revisions": "@SCHEMA@.mineagent_workflow_raw(inputs_canonical,inputs_sha256,'inputs') IS TRUE",
+    "stages": """@SCHEMA@.mineagent_workflow_raw(definition_canonical,definition_sha256,CASE kind
+ WHEN 'external_normalization' THEN 'external_stage'
+ WHEN 'experiment_feedback_projection' THEN 'feedback_stage'
+ WHEN 'rd_factor_generation' THEN 'rd_stage'
+ WHEN 'structured_factor_execution' THEN 'oe_stage' END) IS TRUE""",
+    "commands": f"""@SCHEMA@.mineagent_workflow_raw(command_canonical,command_sha256,{COMMAND_KIND}) IS TRUE
+ AND @SCHEMA@.mineagent_workflow_payload(CASE {COMMAND_KIND}
+ WHEN 'claim' THEN 'claim_receipt' WHEN 'oe_claim' THEN 'oe_claim_receipt'
+ ELSE 'command_receipt' END,result_canonical::jsonb) IS TRUE
+ AND @SCHEMA@.mineagent_rd_canonical_json(result_canonical::jsonb,true) IS NOT DISTINCT FROM result_canonical""",
+}
 
 
 def workflow_functions():
@@ -118,6 +138,21 @@ def application_reader():
 
 def root_reader():
     sql = workflow_functions()[ROOT_READER]
+    # Only immutable row-local predicates move. Stage order, references,
+    # receipt identity and the revision window still depend on the live graph.
+    for predicate in (
+        " OR mineagent_rd_canonical_json(result,true) IS DISTINCT FROM root.creation_result_canonical OR mineagent_workflow_payload('created',result) IS NOT TRUE",
+        " OR mineagent_workflow_raw(rev.inputs_canonical,rev.inputs_sha256,'inputs') IS NOT TRUE",
+        "    OR mineagent_workflow_raw(s.definition_canonical,s.definition_sha256,'oe_stage') IS NOT TRUE\n",
+        "mineagent_workflow_raw(cmd.command_canonical,cmd.command_sha256,expected_kind) IS NOT TRUE OR ",
+        " OR mineagent_workflow_payload(CASE WHEN expected_kind='claim' THEN 'claim_receipt' WHEN expected_kind='oe_claim' THEN 'oe_claim_receipt' ELSE 'command_receipt' END,result) IS NOT TRUE",
+        " OR mineagent_rd_canonical_json(result,true) IS DISTINCT FROM cmd.result_canonical",
+        *(
+            f"mineagent_workflow_raw(s.definition_canonical,s.definition_sha256,'{kind}_stage') IS NOT TRUE OR "
+            for kind in ("external", "feedback", "rd")
+        ),
+    ):
+        sql = oe.base.replace_once(sql, predicate, "")
     sql = oe.base.replace_once(
         sql,
         " IF mineagent_workflow_raw(root.plan_canonical,root.plan_sha256,'plan') IS NOT TRUE OR mineagent_workflow_raw(root.creation_canonical,root.creation_sha256,'create') IS NOT TRUE THEN RETURN false; END IF;\n",
@@ -140,7 +175,23 @@ RD_EXPRESSION = oe.base.replace_once(
 
 def rd_reader(name):
     sql = rd.candidate(name)
+    if name == "mineagent_rd_provider_graph":
+        # ASCII escaping changes only U+007F and above. Keep both original
+        # size checks and fall back to the second encoding for Unicode.
+        sql = oe.base.replace_once(
+            sql,
+            "request_ascii:=mineagent_rd_canonical_json(op.request,true);",
+            """request_ascii:=CASE WHEN octet_length(request_utf8)=char_length(request_utf8)
+     AND position(chr(127) in request_utf8)=0 THEN request_utf8
+     ELSE mineagent_rd_canonical_json(op.request,true) END;""",
+        )
     if name == "mineagent_rd_workflow_submission_check":
+        # These are fixed, literal ASCII field names of the constructed request.
+        sql = oe.base.replace_once(
+            sql,
+            "mineagent_rd_canonical_json(to_jsonb(key),true)",
+            "pg_catalog.to_json(key)::text",
+        )
         # workflow_raw('plan') includes this exact raw commitment.
         sql = oe.base.replace_once(
             sql,
@@ -213,6 +264,11 @@ def oe_readers():
         "mineagent_execution_metadata_sha(p->'structured_template')",
         TEMPLATE_SHA,
     )
+    for predicate in (
+        " OR mineagent_workflow_raw(st.definition_canonical,st.definition_sha256,'oe_stage') IS NOT TRUE\n",
+        " OR mineagent_workflow_raw(rev.inputs_canonical,rev.inputs_sha256,'inputs') IS NOT TRUE\n",
+    ):
+        binding = oe.base.replace_once(binding, predicate, "")
     epoch = oe.base.replace_once(
         oe.candidate(OE_EPOCH),
         "j->>'config_sha256' IS DISTINCT FROM s.config_sha256",
@@ -325,6 +381,10 @@ def payload(direction):
             oe_sql = oe.base.replace_once(oe_sql, oe.candidate(name), readers[name])
         statements = [
             f"ALTER TABLE @SCHEMA@.research_workflows ADD CONSTRAINT {ROOT_CHECK} CHECK ({ROOT_EXPRESSION});",
+            *(
+                f"ALTER TABLE @SCHEMA@.research_workflow_{table} ADD CONSTRAINT ck_workflow_{table}_payload CHECK ({expression});"
+                for table, expression in WORKFLOW_CHECKS.items()
+            ),
             root_reader(),
             f"ALTER TABLE @SCHEMA@.research_runs ADD CONSTRAINT {RD_CHECK} CHECK ({RD_EXPRESSION});",
             oe_sql,
@@ -341,6 +401,10 @@ def payload(direction):
             workflow_functions()[OE_PROVIDER],
             workflow_functions()[OE_CONSUMPTION],
             workflow_functions()[ROOT_READER],
+            *(
+                f"ALTER TABLE @SCHEMA@.research_workflow_{table} DROP CONSTRAINT ck_workflow_{table}_payload;"
+                for table in WORKFLOW_CHECKS
+            ),
             f"ALTER TABLE @SCHEMA@.research_workflows DROP CONSTRAINT {ROOT_CHECK};",
             oe.render_downgrade_sql(),
             f"ALTER TABLE @SCHEMA@.research_runs DROP CONSTRAINT {RD_CHECK};",

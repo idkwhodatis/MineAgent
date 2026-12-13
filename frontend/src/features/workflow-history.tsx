@@ -301,9 +301,14 @@ export function WorkflowHistory({
     root.data?.current_stage?.stage_id,
     selectedStage,
   );
+  // Only local stages publish derived proposals for the selection editor.
+  // An engine child has none. Its full history is still read when selected.
+  const currentProposals =
+    root.data?.current_stage?.kind === "external_normalization" ||
+    root.data?.current_stage?.kind === "experiment_feedback_projection";
   const currentStage = useQuery({
     queryKey: ["workflow", ownerId, id, "stage", currentStageId],
-    enabled: enabled && Boolean(currentStageId),
+    enabled: enabled && currentProposals && Boolean(currentStageId),
     queryFn: ({ signal }) =>
       readHistory(signal, () => readWorkflowStage(id, currentStageId!, signal)),
     retry: false,
@@ -325,8 +330,9 @@ export function WorkflowHistory({
     void root.refetch();
     void selection.refetch();
     void stages.refetch();
-    if (currentStageId) void currentStage.refetch();
-    if (stageId && stageId !== currentStageId) void stage.refetch();
+    if (currentProposals && currentStageId && currentStageId !== stageId)
+      void currentStage.refetch();
+    if (stageId) void stage.refetch();
   };
   if (!enabled)
     return (

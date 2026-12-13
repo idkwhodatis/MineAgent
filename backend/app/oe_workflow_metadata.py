@@ -24,19 +24,38 @@ def require_attachment(session, run, spec, config):
     require_structured_workflow_schema(session)
     if type(config) is not WorkflowStructuredRunConfig:
         raise ValueError("Exact workflow OE config required")
-    rows = session.scalars(
-        select(OEWorkflowSubmission)
-        .filter_by(owner_id=run.owner_id, run_id=run.id)
+    # Preserve missing relations and duplicate attachments for the checks below.
+    rows = session.execute(
+        select(
+            OEWorkflowSubmission,
+            ResearchWorkflowStage,
+            ResearchWorkflowRevision,
+            OEStructuredSubmission,
+        )
+        .select_from(OEWorkflowSubmission)
+        .outerjoin(
+            ResearchWorkflowStage,
+            ResearchWorkflowStage.id == OEWorkflowSubmission.stage_id,
+        )
+        .outerjoin(
+            ResearchWorkflowRevision,
+            ResearchWorkflowRevision.id == OEWorkflowSubmission.input_revision_id,
+        )
+        .outerjoin(
+            OEStructuredSubmission,
+            OEStructuredSubmission.id == OEWorkflowSubmission.submission_id,
+        )
+        .where(
+            OEWorkflowSubmission.owner_id == run.owner_id,
+            OEWorkflowSubmission.run_id == run.id,
+        )
         .limit(2)
     ).all()
     if len(rows) != 1:
         raise ValueError("Unique actual workflow OE attachment required")
-    row = rows[0]
+    row, stage, revision, submission = rows[0]
     ctx = config.workflow_context
     bound = ctx.inputs.binding
-    stage = session.get(ResearchWorkflowStage, row.stage_id)
-    revision = session.get(ResearchWorkflowRevision, row.input_revision_id)
-    submission = session.get(OEStructuredSubmission, row.submission_id)
     expected = {
         "owner_id": run.owner_id,
         "run_id": run.id,

@@ -145,11 +145,9 @@ test("actual workflow history preserves frozen stages and provenance without new
     ).toBeVisible();
     // The previous heading stays visible during refetch. Wait for both
     // retained histories before reloading so navigation cannot abort the read.
-    const refreshPaths = new Set([
-      path,
-      `${path}/stages/${stage.stage_id}`,
-      `${path}/stages/${before.current_stage!.stage_id}`,
-    ]);
+    const refreshPaths = new Set([path, `${path}/stages/${stage.stage_id}`]);
+    if (before.current_stage?.child_run_id === null)
+      refreshPaths.add(`${path}/stages/${before.current_stage.stage_id}`);
     const refreshed = Promise.all(
       [...refreshPaths].map(async (route) => {
         const response = await page.waitForResponse(

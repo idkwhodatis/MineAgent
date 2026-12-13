@@ -334,7 +334,7 @@ PINS_032H = {
         "catalog",
     ),
     "mineagent_workflow_consistent": (
-        "c394b58736783d446efec87ca671f6d3dc07777f05496f805e28f6460637bfa5",
+        "0449206b708d4670e2aae1e787b07f88db70291b64fb9563bba5778ff68e3454",
         "v",
         "schema",
     ),
@@ -349,7 +349,7 @@ PINS_032H = {
         "catalog",
     ),
     "mineagent_oe_workflow_attachment": (
-        "aced36e6d94318f99c780cce71130a745b1205df8ef5c746841a82ff350f2082",
+        "9db95e51f131fce0fbf929c1f135b229ca90b2068008a6f0567bd6e3219dae36",
         "v",
         "schema",
     ),

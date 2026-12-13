@@ -22,7 +22,6 @@ from packages.openevolve_structured.candidate import (
 from packages.openevolve_structured.workflow_run import (
     WorkflowStructuredRunConfig,
     parse_provider_run,
-    submission_request_sha256,
 )
 from packages.structured_factor_strategy.contracts import StructuredProgram
 
@@ -78,15 +77,13 @@ def decode_spec(session, run):
             from backend.app.oe_workflow_submission_schemas import (
                 WorkflowStructuredSearchRequest,
             )
-            from backend.app.research_workflow_structured_public import (
-                require_structured_workflow_schema,
-            )
 
-            require_structured_workflow_schema(session)
+            expected_sha = config.workflow_request_sha256
             request = WorkflowStructuredSearchRequest.model_validate_json(
                 row.request_canonical
             )
         else:
+            expected_sha = config.authenticated_request_sha256
             request = ProviderStructuredSearchRequest.model_validate_json(
                 row.request_canonical
             )
@@ -99,11 +96,11 @@ def decode_spec(session, run):
             config.search.execution_binding_id != row.run_id
             or row.config != config.model_dump(mode="json")
             or row.config_canonical != canonical_bytes(config).decode("ascii")
-            or row.config_sha256 != digest(config)
+            or row.config_sha256 != run.request_sha256
             or row.request != request.model_dump(mode="json")
             or row.request_canonical != canonical_bytes(request).decode("ascii")
             or row.request_sha256 != request.sha256
-            or request.sha256 != submission_request_sha256(config)
+            or row.request_sha256 != expected_sha
             or row.snapshot_id != request.snapshot_id
             or row.snapshot_id != config.fixed_inputs.snapshot_id
             or row.dataset_id != config.fixed_inputs.dataset_version_id

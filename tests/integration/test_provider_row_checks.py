@@ -57,7 +57,14 @@ def test_provider_row_checks_round_trip(keyset_engine):
             ("research_runs", migration.RUN_CHECK)
         ]
         added = set(after[1]) - set(before[1])
-        assert len(added) == 17
+        assert len(added) == 20
+        for table in ("commands", "revisions", "stages"):
+            assert any(
+                r[:2] == (f"research_workflow_{table}", f"ck_workflow_{table}_payload")
+                for r in added
+            )
+        assert "mineagent_workflow_raw(" not in migration.root_reader()
+        assert "mineagent_workflow_raw(" not in readers[migration.OE_ATTACHMENT]
         (updated,) = [r for r in added if r[1] == migration.RUN_CHECK]
         assert "mineagent.oe-structured-provider-run.v2" in updated[2]
         assert "mineagent.oe-structured-provider-run.v1" in updated[2]
@@ -164,15 +171,26 @@ def test_provider_row_checks_round_trip(keyset_engine):
         assert all(validated and not deferred for _, _, _, validated, deferred in added)
         connection.exec_driver_sql(
             "CREATE TEMP TABLE workflow_root_test (plan_canonical text, plan_sha256 text, "
-            "creation_canonical text, creation_sha256 text, CHECK ("
+            "creation_canonical text, creation_sha256 text, creation_result_canonical text, CHECK ("
             + migration.ROOT_EXPRESSION.replace("@SCHEMA@.", "")
             + ")) ON COMMIT DROP"
         )
         with pytest.raises(DBAPIError) as malformed, connection.begin_nested():
             connection.exec_driver_sql(
-                "INSERT INTO workflow_root_test VALUES ('{}', NULL, '{}', NULL)"
+                "INSERT INTO workflow_root_test VALUES ('{}', NULL, '{}', NULL, '{}')"
             )
         assert malformed.value.orig.sqlstate == "23514"
+        for table, expression in migration.WORKFLOW_CHECKS.items():
+            connection.exec_driver_sql(
+                f"CREATE TEMP TABLE test_{table} ON COMMIT DROP AS "
+                f"SELECT * FROM research_workflow_{table} WITH NO DATA"
+            )
+            connection.exec_driver_sql(
+                f"ALTER TABLE test_{table} ADD CHECK ({expression.replace('@SCHEMA@.', '')})"
+            )
+            with pytest.raises(DBAPIError) as bad_row, connection.begin_nested():
+                connection.exec_driver_sql(f"INSERT INTO test_{table} DEFAULT VALUES")
+            assert bad_row.value.orig.sqlstate == "23514"
 
         # A malformed workflow run cannot pass the very same CHECK expression
         # used on the full table, even when the expected digest is NULL.
