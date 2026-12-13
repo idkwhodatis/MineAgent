@@ -27,7 +27,7 @@ RUN_UUIDS = frozenset(
 def validate_specs(closure, research_closure):
     tables, external = closure["tables"], closure["external_bindings"]
     runs = {r["id"]: r for r in external["runs"]}
-    from backend.app.openevolve_backup_partition import V11, V12, validate_partition
+    from backend.app.openevolve_backup_partition import PARTITIONED, validate_partition
 
     shared = {
         r["id"]: r for r in validate_partition(external["runs"], research_closure)
@@ -48,7 +48,7 @@ def validate_specs(closure, research_closure):
     used_strategies, used_datasets, result = set(), set(), {}
     for identity, row in runs.items():
         projected = shared[identity]
-        if research_closure.get("schema_version") in {V11, V12}:
+        if research_closure.get("schema_version") in PARTITIONED:
             # This new shared projection is checked against the actual full
             # config above; the frozen024 full-run inventory stays unchanged.
             projected = {
