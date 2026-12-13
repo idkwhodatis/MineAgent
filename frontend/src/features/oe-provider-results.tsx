@@ -8,6 +8,7 @@ import { NormalOENoteComposer } from "./normal-oe-note-composer";
 import {
   useCallback,
   useEffect,
+  useId,
   useRef,
   useState,
   useSyncExternalStore,
@@ -15,6 +16,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { deploymentUrl } from "@/lib/deployment";
+import { createHistoryReader } from "@/lib/research-workflows";
 import type {
   NormalExecutionRecord,
   NormalExecutionView,
@@ -52,6 +54,7 @@ export function OENormalResultPanel({
 }) {
   const [observation, setObservation] = useState<OEObservation>();
   const [fillId, setFillId] = useState("");
+  const fillSelectId = useId();
   const prepare = onObservation ?? setObservation;
   return (
     <section aria-label={`${side} released normal result`}>
@@ -92,21 +95,21 @@ export function OENormalResultPanel({
       </button>
       {value.execution.fills.length ? (
         <div>
-          <label>
+          <label htmlFor={fillSelectId}>
             {side} observed asset and session
-            <select
-              value={fillId}
-              onChange={(event) => setFillId(event.target.value)}
-            >
-              <option value="">Choose an actual observed fill</option>
-              {value.execution.fills.map((fill) => (
-                <option key={fill.native_fill_id} value={fill.native_fill_id}>
-                  {fill.listing_id} · {fill.session_date} ·{" "}
-                  {fill.native_fill_id}
-                </option>
-              ))}
-            </select>
           </label>
+          <select
+            id={fillSelectId}
+            value={fillId}
+            onChange={(event) => setFillId(event.target.value)}
+          >
+            <option value="">Choose an actual observed fill</option>
+            {value.execution.fills.map((fill) => (
+              <option key={fill.native_fill_id} value={fill.native_fill_id}>
+                {fill.listing_id} · {fill.session_date} · {fill.native_fill_id}
+              </option>
+            ))}
+          </select>
           <button
             disabled={
               !value.execution.fills.some(
@@ -292,6 +295,7 @@ function SelectedResults({
   onObservation?: (value: OEObservation) => void;
 }) {
   const [ready, setReady] = useState<Set<string>>(new Set());
+  const [readHistory] = useState(createHistoryReader);
   const [compare, setCompare] = useState(false);
   const pair = useQuery({
     queryKey: [
@@ -327,6 +331,7 @@ function SelectedResults({
     <>
       {before && (
         <ReleasedExecution
+          readHistory={readHistory}
           ownerId={ownerId}
           runId={runId}
           record={before}
@@ -336,6 +341,7 @@ function SelectedResults({
         />
       )}
       <ReleasedExecution
+        readHistory={readHistory}
         ownerId={ownerId}
         runId={runId}
         record={after}
@@ -383,6 +389,7 @@ function SelectedResults({
   );
 }
 function ReleasedExecution({
+  readHistory,
   ownerId,
   runId,
   record,
@@ -395,13 +402,16 @@ function ReleasedExecution({
   record: NormalExecutionRecord;
   side: string;
   onRead: (id: string) => void;
+  readHistory: ReturnType<typeof createHistoryReader>;
   onObservation?: (value: OEObservation) => void;
 }) {
   const result = useQuery({
     queryKey: ["oe-normal-result", ownerId, runId, record.execution_id],
     queryFn: async ({ signal }) =>
       exactNormalResult(
-        await oeResult(runId, record.execution_id!, signal),
+        await readHistory(signal, () =>
+          oeResult(runId, record.execution_id!, signal),
+        ),
         runId,
         record,
       ),

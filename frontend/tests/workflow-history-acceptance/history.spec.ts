@@ -143,12 +143,31 @@ test("actual workflow history preserves frozen stages and provenance without new
         { exact: false },
       ),
     ).toBeVisible();
-    await page
-      .getByRole("button", {
-        name: "Refresh actual workflow history",
-        exact: true,
-      })
-      .click();
+    // The previous heading stays visible during refetch. Wait for both
+    // retained histories before reloading so navigation cannot abort the read.
+    const refreshPaths = new Set([path, `${path}/stages/${stage.stage_id}`]);
+    if (before.current_stage?.child_run_id === null)
+      refreshPaths.add(`${path}/stages/${before.current_stage.stage_id}`);
+    const refreshed = Promise.all(
+      [...refreshPaths].map(async (route) => {
+        const response = await page.waitForResponse(
+          (res) =>
+            res.request().method() === "GET" &&
+            new URL(res.url()).pathname === `/api/v1${route}`,
+        );
+        expect(response.status()).toBe(200);
+        expect(await response.finished()).toBeNull();
+      }),
+    );
+    await Promise.all([
+      refreshed,
+      page
+        .getByRole("button", {
+          name: "Refresh actual workflow history",
+          exact: true,
+        })
+        .click(),
+    ]);
     await expect(
       page.getByRole("heading", {
         name: `Actual stage ${stage.ordinal}: ${stage.kind}`,
@@ -159,6 +178,9 @@ test("actual workflow history preserves frozen stages and provenance without new
       `research_stage=${stage.stage_id}`,
     );
     await page.reload();
+    expect(new URL(page.url()).hash).toContain(
+      `research_stage=${stage.stage_id}`,
+    );
     await expect(
       page.getByRole("heading", {
         name: `Actual stage ${stage.ordinal}: ${stage.kind}`,
@@ -254,7 +276,17 @@ test("actual workflow history preserves frozen stages and provenance without new
       ).toBeVisible();
     }
   }
+  // The root heading renders before its separately verified current stage.
+  // Wait for both before requesting child inputs under the same native lock.
+  const current = expected.stages.find(
+    (item) => item.stage_id === before.current_stage!.stage_id,
+  )!;
+  const currentHeading = page.getByRole("heading", {
+    name: `Actual stage ${current.ordinal}: ${current.kind}`,
+    exact: true,
+  });
   await page.reload();
+  await expect(currentHeading).toBeVisible();
   await expect(
     page.getByRole("heading", {
       name: `Workflow ${expected.workflow_id}`,
@@ -298,6 +330,7 @@ test("actual workflow history preserves frozen stages and provenance without new
     await page.reload();
     await expect(frozen).toBeVisible();
     await page.goto(path);
+    await expect(currentHeading).toBeVisible();
     await page.goBack();
     await expect(frozen).toBeVisible();
   }
@@ -323,6 +356,12 @@ test("actual workflow history preserves frozen stages and provenance without new
       name: new RegExp(`^Stage ${retainedStage.ordinal}:`),
     })
     .click();
+  await expect(
+    page.getByRole("heading", {
+      name: `Actual stage ${retainedStage.ordinal}: ${retainedStage.kind}`,
+      exact: true,
+    }),
+  ).toBeVisible();
   await page
     .getByRole("button", {
       name: "Prepare guidance from this observation",

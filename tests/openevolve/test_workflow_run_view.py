@@ -20,7 +20,10 @@ from tests.openevolve.test_workflow_run import config as context_config
 
 def arranged():
     session, run, declaration, _budget = view_graph()
-    from backend.app.oe_structured_models import OEStructuredSpec
+    from backend.app.oe_structured_models import (
+        OEStructuredSpec,
+        OEStructuredSubmission,
+    )
 
     spec = session.get(OEStructuredSpec, run.id)
     raw = dict(run.config)
@@ -119,19 +122,29 @@ def arranged():
         workflow_id=binding.workflow_id,
         inputs_sha256=ctx.inputs.selection.sha256,
     )
-    old_get = session.get
-    extra = {
-        (ResearchWorkflowStage, stage.id): stage,
-        (ResearchWorkflowRevision, revision.id): revision,
-    }
-    session.get = lambda cls, key: extra.get((cls, key)) or old_get(cls, key)
-    session.scalars = lambda query: NS(
-        all=lambda: (
-            ["032_normal_oe_note_pins"]
-            if str(query) == "SELECT version_num FROM alembic_version"
-            else [attachment]
+    from backend.app.structured_factor_models import StructuredStrategyVersion
+
+    seed = session.get(StructuredStrategyVersion, spec.seed_program_version_id)
+    session.scalars = lambda query: NS(all=lambda: ["032_normal_oe_note_pins"])
+
+    def execute(query):
+        selected = {
+            OEWorkflowSubmission: attachment,
+            ResearchWorkflowStage: stage if attachment.stage_id == stage.id else None,
+            ResearchWorkflowRevision: revision,
+            OEStructuredSubmission: declaration,
+            OEStructuredSpec: spec,
+            StructuredStrategyVersion: seed,
+        }
+        return NS(
+            all=lambda: [
+                tuple(
+                    selected[column["entity"]] for column in query.column_descriptions
+                )
+            ]
         )
-    )
+
+    session.execute = execute
     return session, run, declaration, attachment
 
 

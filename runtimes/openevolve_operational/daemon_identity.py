@@ -4,8 +4,8 @@ Docker top's daemon-side ps supplies the real PID namespace inode when host
 readlink is denied by ptrace checks. No namespace value is inferred from NSpid,
 process names or controller claims. Caller must supply immutable host-owned unit
 context. No launch, exec, shell, capability change, or authority issuance occurs.
-The shared CLI has a 10-second per-command ceiling; original-deadline checks reject
-late results but do not claim to interrupt that CLI sooner.
+Every read uses the fixed local Engine socket and a fresh connection. Retain
+the ten-second per-request ceiling and reject late results.
 
 Source: https://github.com/moby/moby/blob/master/daemon/top_unix.go
 The accepted hostile-deadline no-reader proof uses this same fixed top inventory.
@@ -19,11 +19,10 @@ from pathlib import Path
 
 from packages.research_runtime.process_contracts import ProcessError
 from runtimes.rdagent_operational.peer import KernelIdentity
-from runtimes.research_supervisor.supervisor import DockerSupervisor
+from runtimes.research_supervisor.daemon_reader import MAX_PROCESSES, DaemonReader
+from runtimes.research_supervisor.daemon_reader import TOP_FIELDS as TOP_FIELDS  # noqa: PLC0414
 
 MAX_TOP_BYTES = 16384
-MAX_PROCESSES = 64
-TOP_FIELDS = "pid,uid,ppid,pidns,comm"
 
 
 def _fail():
@@ -151,13 +150,13 @@ def _observe(*, container_id, image_id, leader_pid, pid, deadline):
             _fail()
 
     try:
-        cli = DockerSupervisor(image_id)
+        cli = DaemonReader(deadline)
         current()
         _inspect(cli, container_id, image_id, leader_pid)
         current()
         targets = tuple(dict.fromkeys((leader_pid, pid)))
         before = {target: _host_snapshot(target) for target in targets}
-        _, raw = cli._command(["top", container_id, "-eo", TOP_FIELDS])
+        raw = cli.top(container_id)
         current()
         rows = parse_top(raw)
         after = {target: _host_snapshot(target) for target in targets}
@@ -232,7 +231,7 @@ def _observe_members(
 
     targets = (leader_pid, controller_pid, worker_pid)
     try:
-        cli = DockerSupervisor(image_id)
+        cli = DaemonReader(deadline)
         current()
         _inspect(cli, container_id, image_id, leader_pid)
         current()
@@ -240,7 +239,7 @@ def _observe_members(
         for _ in range(2):
             before = {target: _host_snapshot(target) for target in targets}
             current()
-            _, raw = cli._command(["top", container_id, "-eo", TOP_FIELDS])
+            raw = cli.top(container_id)
             current()
             rows = parse_top(raw)
             after = {target: _host_snapshot(target) for target in reversed(targets)}

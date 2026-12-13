@@ -133,9 +133,14 @@ def encoded_marketdata_fixture(value):
     }
 
 
-def persist_configured_dataset(factory, owner_id, settings):
+def persist_configured_dataset(factory, owner_id, settings, *, structured=False):
     """Retain real canonical artifact bytes and exact owned row; no run/source grant."""
-    args = encoded_marketdata_fixture(retained_marketdata_fixture())
+    if structured:
+        from structured_market_fixture import encoded_structured_market
+
+        args = encoded_structured_market()
+    else:
+        args = encoded_marketdata_fixture(retained_marketdata_fixture())
     key = f"datasets/{owner_id}/{args['dataset_id']}"
     directory = settings.storage_root / key
     provision_directory(directory, durable_parent=settings.storage_root)
@@ -160,5 +165,11 @@ def persist_configured_dataset(factory, owner_id, settings):
     )
     with factory.begin() as session:
         session.add(dataset)
-    source = parse_retained_source(**args)
+    # Keep all committed action evidence on disk for OE. RD consumes only
+    # the primitive bars and calendar, under the same manifest digest.
+    from packages.rdagent_adapter.configured_source import ARTIFACTS
+
+    source = parse_retained_source(
+        **{**args, "artifacts": {k: args["artifacts"][k] for k in ARTIFACTS}}
+    )
     return dataset, source, args["policy"]

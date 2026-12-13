@@ -20,6 +20,32 @@ def test_missing_native_guard_is_not_a_caller_grant(tmp_path):
         service._Physical(tmp_path)
 
 
+def test_selected_snapshot_inventory_binds_scope_and_actual_rows():
+    from packages.factors.contracts import digest
+    from tests.factors.test_execution_snapshot_contract import manifest
+
+    source = manifest()
+    publication = {"manifest": source.model_dump(mode="json")}
+    snapshot = NS(snapshot_id=source.snapshot_id, manifest_sha256=digest(source))
+    rows = source.assembled_rows
+    calls = []
+    record = {"sha256": rows.sha256, "size_bytes": rows.size_bytes}
+
+    def add(key, maximum):
+        calls.append((key, maximum))
+        return record
+
+    physical = NS(add=add)
+    with pytest.raises(ValueError, match="scope"):
+        service._add_snapshot_rows(physical, publication, snapshot, uuid4())
+    assert not calls
+    service._add_snapshot_rows(physical, publication, snapshot, source.owner_id)
+    assert calls == [(rows.storage_key, rows.size_bytes)]
+    record["sha256"] = "f" * 64
+    with pytest.raises(ValueError, match="bytes"):
+        service._add_snapshot_rows(physical, publication, snapshot, source.owner_id)
+
+
 @pytest.mark.parametrize(
     "change",
     [None, "bytes", "extra", "symlink", "hardlink", "directory", "bound", "deadline"],
@@ -547,3 +573,40 @@ def test_declared_source_inventory_retains_actual_original_files(
                     == raw
                 )
             physical.recheck()
+
+
+@pytest.mark.parametrize("declared", [False, True])
+def test_fixed_source_keys_leave_declared_files_to_the_basket_manifest(declared):
+    from backend.app import oe_structured_backup as cold
+    from packages.factors.contracts import canonical_bytes, digest
+    from packages.structured_factor_strategy.market import ARTIFACTS
+    from tests.openevolve.test_structured_persisted_identity import graph
+
+    _, run, spec, *_ = graph()
+    config = spec.config
+    fixed = config["fixed_inputs"]
+    if declared:
+        fixed.update(
+            schema_version="mineagent.oe-structured-retained-inputs.v2",
+            market_qualification="user_declaration_unverified",
+        )
+        config["search"]["execution_binding_sha256"] = digest(fixed)
+    tables = {name: [] for name in cold.FIELDS}
+    row = {
+        key: getattr(spec, key) for key in cold.FIELDS["oe_structured_specs"].split()
+    }
+    row.update(
+        run_id=str(run.id),
+        owner_id=str(run.owner_id),
+        config_canonical=canonical_bytes(config).decode(),
+        config_sha256=digest(config),
+    )
+    tables["oe_structured_specs"].append(row)
+    closure = {
+        "schema_version": cold.SCHEMA_V2,
+        "tables": tables,
+        "external_bindings": {"runs": []},
+    }
+    prefix = f"datasets/{run.owner_id}/{run.dataset_version_id}/"
+    names = {"manifest.json"} if declared else {"manifest.json", *ARTIFACTS}
+    assert cold.manifest_keys(closure) == {prefix + name for name in names}

@@ -35,7 +35,6 @@ def read_rd_stage_history(session, owner_id, root, stage, settings):
     )
     if row is None:
         fail()
-    row = verify_workflow_submission(session, owner_id, row.id, settings)
     run = session.scalar(
         select(ResearchRun).filter_by(owner_id=owner_id, id=row.run_id)
     )
@@ -108,6 +107,8 @@ def read_rd_stage_history(session, owner_id, root, stage, settings):
     )
     terminal = None
     if checkpoint is not None:
+        # The terminal proof already verifies this exact submission and all
+        # predecessors under the same native guard, then binds its receipt ID.
         from backend.app.research_workflow_input_reads import retained_input_guard
         from backend.app.research_workflow_rd_checkpoint import verify_rd_checkpoint
 
@@ -131,6 +132,8 @@ def read_rd_stage_history(session, owner_id, root, stage, settings):
             stage.definition_sha256,
         ):
             fail()
+    else:
+        verify_workflow_submission(session, owner_id, row.id, settings)
     requests = ()
     if terminal is not None:
         # The terminal reader has already reconstructed exact first guidance

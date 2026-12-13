@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type {
   NormalExecutionView,
   NormalOeNoteCapture,
@@ -28,6 +28,7 @@ export function NormalOENoteComposer({
   value: NormalExecutionView;
 }) {
   const execution = value.execution;
+  const bodyId = useId();
   const scope = `normal-oe:${execution.run_id}:${execution.execution_id}`;
   const [token] = useState(() => readSession()?.accessToken);
   const [revoked, setRevoked] = useState(false);
@@ -190,7 +191,7 @@ export function NormalOENoteComposer({
     );
   const link = saved && safeNormalOENoteHref(saved.restore_href);
   return (
-    <Panel title="Pin a normal structured OE observation">
+    <Panel title="Pin a normal structured OE observation" namedRegion>
       <p>
         Human notes are not model approval or causal proof. Capture rechecks
         existing disclosure and original bytes; it never releases results.
@@ -198,6 +199,7 @@ export function NormalOENoteComposer({
       <label>
         Normal OE note observation
         <select
+          aria-label="Normal OE note observation"
           value={selection}
           disabled={busy || !!draft?.key || invalid}
           onChange={(event) => setSelection(event.target.value)}
@@ -240,15 +242,14 @@ export function NormalOENoteComposer({
               onChange={(event) => edit("title", event.target.value)}
             />
           </label>
-          <label>
-            Normal note body
-            <textarea
-              value={draft.content.body ?? ""}
-              maxLength={32000}
-              disabled={busy || !!draft.key}
-              onChange={(event) => edit("body", event.target.value)}
-            />
-          </label>
+          <label htmlFor={bodyId}>Normal note body</label>
+          <textarea
+            id={bodyId}
+            value={draft.content.body ?? ""}
+            maxLength={32000}
+            disabled={busy || !!draft.key}
+            onChange={(event) => edit("body", event.target.value)}
+          />
           <pre>{JSON.stringify(draft.content.evidence, null, 2)}</pre>
           <button
             disabled={busy || invalid || !!saved}

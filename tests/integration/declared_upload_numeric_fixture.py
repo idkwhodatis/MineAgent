@@ -27,8 +27,17 @@ def numeric_statements():
         rules.append(
             f"SELECT '{kind}'::text kind, replace((regexp_match(pg_get_functiondef('mineagent_oes_contract_v030_shape(text,jsonb)'::regprocedure), $pattern$WHEN '{kind}' THEN rule := '(.*?)'::jsonb;$pattern$))[1], '''''', '''')::jsonb AS rule"
         )
+    # 032h moved the standalone bootstrap rule into the epoch row CHECK.
+    # Read the installed rule in either layout, never a Python schema copy.
     rules.append(
-        "SELECT 'bootstrap',replace((regexp_match(pg_get_functiondef('mineagent_oes_epoch_check(uuid)'::regprocedure), $pattern$rule jsonb:='(.*?)'::jsonb;$pattern$))[1], '''''', '''')::jsonb"
+        r"""SELECT 'bootstrap', replace(CASE WHEN EXISTS (
+            SELECT 1 FROM alembic_version WHERE version_num='032h_provider_row_checks'
+        ) THEN (
+            SELECT (regexp_match(pg_get_constraintdef(oid), $pattern$'(\{.*?\})'::jsonb$pattern$))[1]
+            FROM pg_constraint WHERE conrelid='oe_structured_epochs'::regclass
+            AND conname='ck_oes_bootstrap_shape' AND convalidated AND contype='c'
+        ) ELSE (regexp_match(pg_get_functiondef('mineagent_oes_epoch_check(uuid)'::regprocedure),
+            $pattern$rule jsonb:='(.*?)'::jsonb;$pattern$))[1] END, '''''', '''')::jsonb"""
     )
     rules.append(
         "SELECT 'claim',replace((regexp_match(pg_get_functiondef(coalesce(to_regprocedure('mineagent_workflow_payload_before_oe(text,jsonb)'), 'mineagent_workflow_payload(text,jsonb)'::regprocedure)), $pattern$WHEN 'claim' THEN rule := '(.*?)'::jsonb;$pattern$))[1], '''''', '''')::jsonb"

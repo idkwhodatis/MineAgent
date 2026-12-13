@@ -107,7 +107,9 @@ def _terminal_fence_matches(run, attempt, terminal):
     )
 
 
-def _check_neutral_fence(run, attempt, fence, *, workflow=False, terminal=None):
+def _check_neutral_fence(
+    run, attempt, fence, *, workflow=False, terminal=None, session=None
+):
     from backend.app.models import utcnow
 
     if (
@@ -161,9 +163,20 @@ def _check_neutral_fence(run, attempt, fence, *, workflow=False, terminal=None):
                 "mineagent.oe-structured-provider-run.v1",
                 "mineagent.oe-structured-provider-run.v2",
             }:
-                from backend.app.oe_structured_identity import require_run_identity
+                from backend.app.oe_structured_identity import (
+                    decode_spec,
+                    require_run_identity,
+                )
 
-                require_run_identity(run)
+                if (
+                    session is not None
+                    and run.config["schema_version"]
+                    == "mineagent.oe-structured-provider-run.v2"
+                ):
+                    # decode_spec validates the run identity before the attachment.
+                    decode_spec(session, run)
+                else:
+                    require_run_identity(run)
             else:
                 require_search_identity(run)
         except ValueError:
@@ -174,17 +187,6 @@ def _check_neutral_fence(run, attempt, fence, *, workflow=False, terminal=None):
         require_structured_identity(run)
     else:
         require_legacy_run(run)
-
-
-def _require_workflow_oe_metadata(session, run):
-    if (
-        type(run.config) is dict
-        and run.config.get("schema_version")
-        == "mineagent.oe-structured-provider-run.v2"
-    ):
-        from backend.app.oe_structured_identity import decode_spec
-
-        decode_spec(session, run)
 
 
 def require_neutral_transaction(
@@ -215,8 +217,8 @@ def require_neutral_transaction(
         fence,
         workflow=state.get("workflow", False),
         terminal=state.get("terminal"),
+        session=session,
     )
-    _require_workflow_oe_metadata(session, state["run"])
     return state["run"], state["attempt"]
 
 
@@ -244,6 +246,7 @@ def finish_oe_structured_transaction(session, fence, epoch_id, settings):
         ["032e_rd_workflow_cost"],
         ["032f_shared_validation_cost"],
         ["032g_schema_keyset_cost"],
+        ["032h_provider_row_checks"],
     ):
         raise _neutral_error("unsupported_run_identity")
     from backend.app.models import utcnow
@@ -271,6 +274,28 @@ def finish_oe_structured_transaction(session, fence, epoch_id, settings):
 
 
 @contextmanager
+def _local_rd_admission(factory, fence):
+    """Keep a queued RD heartbeat out of its own fenced transaction.
+
+    Wait before acquiring any DB resource. External contenders still get
+    exactly one NOWAIT attempt, and no handler or commit is ever replayed.
+    """
+    binding = getattr(factory, "_rd_lease_admission", None)
+    if binding is None:
+        yield
+        return
+    expected, lock = binding
+    if fence != expected:
+        raise _neutral_error("attempt_fenced")
+    if not lock.acquire(timeout=2):
+        raise _neutral_error("neutral_busy")
+    try:
+        yield
+    finally:
+        lock.release()
+
+
+@contextmanager
 def _neutral_transaction_once(factory, fence: AttemptFence, *, resource_scope="none"):
     """Own one short fenced transaction, never a transport/container lifetime.
 
@@ -295,7 +320,7 @@ def _neutral_transaction_once(factory, fence: AttemptFence, *, resource_scope="n
     # session on rejection would silently roll back unrelated pending work.
     if not isinstance(factory, sessionmaker):
         raise _neutral_error("neutral_factory_required")
-    with factory() as session:
+    with _local_rd_admission(factory, fence), factory() as session:
         if session.in_transaction():
             raise _neutral_error("neutral_transaction_nested")
         with session.begin() as transaction:
@@ -328,8 +353,9 @@ def _neutral_transaction_once(factory, fence: AttemptFence, *, resource_scope="n
                 )
 
                 require_workflow_revision(session)
-            _check_neutral_fence(run, attempt, fence, workflow=workflow)
-            _require_workflow_oe_metadata(session, run)
+            _check_neutral_fence(
+                run, attempt, fence, workflow=workflow, session=session
+            )
             state = {
                 "workflow": workflow,
                 "fence": fence,

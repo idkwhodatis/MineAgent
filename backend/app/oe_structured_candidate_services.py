@@ -284,10 +284,11 @@ def _retained_candidate_provenance(
 
     The fixed caller must independently establish its live or stopped purpose.
     """
-    original = decode_candidate(session, run, parent)
     candidate = parent
-    for _ in range(3):
+    for depth in range(3):
         projected = decode_candidate(session, run, candidate)
+        if depth == 0:
+            original = projected
         if candidate.ordinal == 0:
             if projected.candidate_sha256 != config.search.seed_candidate_sha256:
                 fail()

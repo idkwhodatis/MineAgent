@@ -411,6 +411,21 @@ def _uuid(value):
     return value
 
 
+def _structured_provider_run(schema, run):
+    return (
+        schema in {SCHEMA_V13, SCHEMA_V14, SCHEMA_V15, SCHEMA_V16}
+        and run["engine"] == "openevolve"
+        and (
+            run["config_schema_version"] == "mineagent.oe-structured-provider-run.v1"
+            or (
+                schema == SCHEMA_V16
+                and run["config_schema_version"]
+                == "mineagent.oe-structured-provider-run.v2"
+            )
+        )
+    )
+
+
 def _indexes(closure, maximum_rows):
     if (
         type(closure) is not dict
@@ -624,19 +639,7 @@ def _indexes(closure, maximum_rows):
                         from packages.rdagent_provider.codec import PROTOCOLS
 
                         protocols["rdagent"].update(PROTOCOLS)
-                    if (
-                        closure["schema_version"]
-                        in {SCHEMA_V16, SCHEMA_V13, SCHEMA_V14, SCHEMA_V15}
-                        and run["engine"] == "openevolve"
-                    ) and (
-                        run["config_schema_version"]
-                        == "mineagent.oe-structured-provider-run.v1"
-                        or (
-                            closure["schema_version"] == SCHEMA_V16
-                            and run["config_schema_version"]
-                            == "mineagent.oe-structured-provider-run.v2"
-                        )
-                    ):
+                    if _structured_provider_run(closure["schema_version"], run):
                         protocols["openevolve"] = {
                             "mineagent.oe-structured-provider-chat.v1"
                         }
@@ -694,10 +697,12 @@ def _indexes(closure, maximum_rows):
                         SCHEMA_V11,
                         SCHEMA_V15,
                     }:
-                        if (
-                            row["context"].get("schema_version")
-                            != "mineagent.openevolve-context.v1"
-                        ):
+                        expected_context = (
+                            "mineagent.oe-structured-context.v1"
+                            if _structured_provider_run(closure["schema_version"], run)
+                            else "mineagent.openevolve-context.v1"
+                        )
+                        if row["context"].get("schema_version") != expected_context:
                             raise ValueError("Run/context protocol mismatch")
                         continue
                     expected_context = (

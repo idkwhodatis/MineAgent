@@ -305,12 +305,12 @@ def test_native_finally_metrics_cannot_replace_original_outcome(
     monkeypatch.setattr("builtins.print", broken_print)
     if baseline_fails:
         with pytest.raises(RuntimeError) as caught:
-            module.test_actual_current032g_workflow_with_ticketed_admission_trial(
+            module.test_actual_current032h_workflow_with_ticketed_admission_trial(
                 None, None, monkeypatch
             )
         assert caught.value is baseline_failure
     else:
-        module.test_actual_current032g_workflow_with_ticketed_admission_trial(
+        module.test_actual_current032h_workflow_with_ticketed_admission_trial(
             None, None, monkeypatch
         )
     assert calls == ["baseline", "print"]

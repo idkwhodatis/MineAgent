@@ -12,7 +12,15 @@ from packages.rdagent_adapter.configured_source import (
 )
 
 
-def cold_calendar(config, publication, analysis_closure, read_json):
+def cold_calendar(
+    config,
+    publication,
+    analysis_closure,
+    read_json,
+    *,
+    read_bytes=None,
+    declared_upload=False,
+):
     idx = indexes(analysis_closure, 100000)
     plans = [
         p
@@ -37,14 +45,32 @@ def cold_calendar(config, publication, analysis_closure, read_json):
         or dataset["content_sha256"] != plan["label_source_manifest_sha256"]
     ):
         raise ValueError("Configured calendar plan/source differs")
-    source = parse_retained_source(
-        dataset_id=UUID(dataset["id"]),
-        manifest_sha256=dataset["content_sha256"],
-        manifest_bytes=canonical_json(read_json(expected + "/manifest.json")),
-        artifacts={
+    if dataset["manifest"].get("schema_version") == 3:
+        if declared_upload is not True or not callable(read_bytes):
+            raise ValueError(
+                "Declared calendar requires installed upload support and original bytes"
+            )
+        from backend.app.declared_upload_backup import retained_artifacts
+
+        manifest = read_bytes(expected + "/manifest.json", 2 * 1024**2)
+        if manifest != canonical_json(dataset["manifest"]):
+            raise ValueError("Declared calendar manifest differs")
+        artifacts = retained_artifacts(
+            dataset["manifest"], expected, read_bytes, declared_upload=True
+        )
+    else:
+        manifest = canonical_json(read_json(expected + "/manifest.json"))
+        artifacts = {
             n: canonical_json(read_json(expected + "/" + n))
             for n in ("preview.json", "sessions.json")
-        },
+        }
+    source = parse_retained_source(
+        dataset_id=UUID(dataset["id"]),
+        owner_id=UUID(dataset["owner_id"]),
+        manifest_sha256=dataset["content_sha256"],
+        manifest_bytes=manifest,
+        artifacts=artifacts,
+        declared_upload=declared_upload,
         policy=policy,
         input_names=tuple(f.name for f in config.input.input_fields),
     )

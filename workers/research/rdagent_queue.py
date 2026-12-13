@@ -84,6 +84,7 @@ def _claim(session, run_id, generation, worker_id, settings, runtime, installed_
         ["032e_rd_workflow_cost"],
         ["032f_shared_validation_cost"],
         ["032g_schema_keyset_cost"],
+        ["032h_provider_row_checks"],
     ):
         raise DomainError(
             "engine_submission_not_enabled", "RD queue schema unavailable", 409
@@ -228,6 +229,10 @@ def execute(run_id, generation, *, settings):
                 fence.lease_token,
                 worker_id,
             )
+            # This factory is private to this one queue invocation. A lease
+            # heartbeat updates the same attempt and takes the workflow owner
+            # lock at commit. Serialize it with our own short DB transactions.
+            factory._rd_lease_admission = (fence, lease.lock)
             lease.start()
             try:
                 return execute_configured_controller(factory, fence, settings)
@@ -268,6 +273,7 @@ def require_dispatch_binding(session, run, event, settings):
         ["032e_rd_workflow_cost"],
         ["032f_shared_validation_cost"],
         ["032g_schema_keyset_cost"],
+        ["032h_provider_row_checks"],
     ):
         raise DomainError(
             "engine_submission_not_enabled", "RD queue schema unavailable", 409

@@ -26,6 +26,15 @@ from runtimes.research_supervisor.supervisor import (
     validate_identity,
 )
 
+_STRUCTURED_LAUNCH = "mineagent.oe-structured-controller-launch.v1"
+_MAINTENANCE_FORMATS = {
+    **_FORMATS,
+    _STRUCTURED_LAUNCH: (
+        "runtimes.openevolve_structured_host.process_journal",
+        "Controller",
+        "validate_records",
+    ),
+}
 _FIELDS = (
     "st_dev",
     "st_ino",
@@ -160,7 +169,7 @@ def _validate(operation, schema, reader):
             _fail()
         validate_numeric_journal(launch, identity, stop)
         return
-    if schema not in _FORMATS:
+    if schema not in _MAINTENANCE_FORMATS:
         # Legacy fixture records already accept owner-only0400. Its exact old
         # launch/identity/stop and closed inventory rules are not reinterpreted.
         launch = load_launch(operation)
@@ -180,7 +189,7 @@ def _validate(operation, schema, reader):
         }:
             _fail()
         return
-    module_name, prefix, validator_name = _FORMATS[schema]
+    module_name, prefix, validator_name = _MAINTENANCE_FORMATS[schema]
     module = importlib.import_module(module_name)
 
     def read(name, suffix):
@@ -203,6 +212,20 @@ def _validate(operation, schema, reader):
             child = read("child", "Child")
             expected.add("child.json")
         module.validate_records(launch, identity, child, stop)
+        # Stopped failures may lack a completion. If present it must bind
+        # this exact chain. The database closure separately checks its receipt.
+        if schema == _STRUCTURED_LAUNCH and "completion.json" in _names(control):
+            from runtimes.openevolve_structured_host.completion_journal import (
+                ControllerCompletion,
+                validate_completion,
+            )
+
+            raw = canonical(reader.record(control / "completion.json"))
+            completion = ControllerCompletion.model_validate_json(raw)
+            if canonical(completion.model_dump(mode="json")) != raw:
+                _fail()
+            validate_completion(completion, launch, identity, child, stop)
+            expected.add("completion.json")
         if _names(operation) != {"control"}:
             _fail()
     else:

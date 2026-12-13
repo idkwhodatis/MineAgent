@@ -437,8 +437,35 @@ def _load(session, owner_id, run, config, *, research_schema=cold.RESEARCH_SCHEM
         )
     )
     from backend.app.oe_structured_source_qualification import require_source_config
+    from packages.openevolve_structured.workflow_run import WorkflowStructuredRunConfig
 
-    require_source_config(source_run["config"])
+    if type(config) is WorkflowStructuredRunConfig:
+        # read_result_in_session verified the attachment, RD terminal checkpoint
+        # and released source under this native guard. Bind the scoped SQL
+        # projection to that exact predecessor as well. Standalone submissions
+        # still require the predecessor-only source policy below.
+        from packages.rdagent_adapter.workflow_config import (
+            WorkflowFactorResearchConfig,
+        )
+
+        ctx = config.workflow_context
+        predecessor = WorkflowFactorResearchConfig.model_validate_json(
+            canonical_bytes(source_run["config"])
+        )
+        binding = predecessor.workflow_inputs.binding
+        if (
+            closure_schema != cold.SCHEMA_V2
+            or ctx.child_run_id != run.id
+            or ctx.snapshot_id != source_id
+            or str(ctx.source_run_id) != publication["run_id"]
+            or predecessor.workflow_child_run_id != ctx.source_run_id
+            or binding.owner_id != owner_id
+            or binding.workflow_id != ctx.inputs.binding.workflow_id
+            or binding.stage_id != ctx.rd_stage_id
+        ):
+            fail()
+    else:
+        require_source_config(source_run["config"])
     if (
         source_run["purpose"] != "factor_research"
         or source_run["engine"] != "rdagent"
@@ -475,6 +502,26 @@ def _load(session, owner_id, run, config, *, research_schema=cold.RESEARCH_SCHEM
     }
     structured = {"tables": {"structured_strategy_versions": versions}}
     return closure, research, execution, direct, structured
+
+
+def _add_snapshot_rows(physical, publication, snapshot, owner_id):
+    """Pin the verified RD rows consumed by both candidate reconstructions."""
+    from packages.factors.contracts import digest
+    from packages.factors.execution_snapshot import ExecutionSnapshotManifest
+
+    manifest = ExecutionSnapshotManifest.model_validate_json(
+        canonical_bytes(publication["manifest"])
+    )
+    if (
+        manifest.owner_id != owner_id
+        or manifest.snapshot_id != snapshot.snapshot_id
+        or digest(manifest) != snapshot.manifest_sha256
+    ):
+        raise ValueError("Normal OE snapshot inventory scope differs")
+    rows = manifest.assembled_rows
+    record = physical.add(rows.storage_key, rows.size_bytes)
+    if (record["sha256"], record["size_bytes"]) != (rows.sha256, rows.size_bytes):
+        raise ValueError("Normal OE snapshot inventory bytes differ")
 
 
 def _add_declared_source_inventory(physical, direct, config, owner_id, research_schema):
@@ -556,6 +603,7 @@ def read_result_in_session(session, settings, *, owner_id, execution_id):
             ["032e_rd_workflow_cost"],
             ["032f_shared_validation_cost"],
             ["032g_schema_keyset_cost"],
+            ["032h_provider_row_checks"],
         ) or capabilities_for(
             versions[0]
         ).oe_structured_closure_schema != _closure_schema_for_research(
@@ -596,6 +644,7 @@ def read_result_in_session(session, settings, *, owner_id, execution_id):
                 ["032e_rd_workflow_cost"],
                 ["032f_shared_validation_cost"],
                 ["032g_schema_keyset_cost"],
+                ["032h_provider_row_checks"],
             ):
                 fail()
             from backend.app.oe_workflow_models import OEWorkflowSubmission
@@ -622,6 +671,7 @@ def read_result_in_session(session, settings, *, owner_id, execution_id):
             ["032e_rd_workflow_cost"],
             ["032f_shared_validation_cost"],
             ["032g_schema_keyset_cost"],
+            ["032h_provider_row_checks"],
         ):
             workflow_context = {}
         attempts = list(
@@ -692,6 +742,10 @@ def read_result_in_session(session, settings, *, owner_id, execution_id):
             session, owner_id, config.fixed_inputs.snapshot_id, settings
         )
         physical = _Physical(settings.storage_root)
+        publication = _one(
+            snapshots["tables"]["factor_execution_snapshot_publications"]
+        )
+        _add_snapshot_rows(physical, publication, snapshot, owner_id)
         for admission in admissions:
             physical.process(owner_id, UUID(admission["id"]))
         for obj in research["tables"]["research_objects"]:
@@ -758,6 +812,7 @@ def read_result_in_session(session, settings, *, owner_id, execution_id):
                     ["032e_rd_workflow_cost"],
                     ["032f_shared_validation_cost"],
                     ["032g_schema_keyset_cost"],
+                    ["032h_provider_row_checks"],
                 )
                 else {}
             ),
@@ -798,7 +853,6 @@ def read_result_in_session(session, settings, *, owner_id, execution_id):
             or snapshot.snapshot_id != execution.snapshot_id
         ):
             fail()
-        publication = snapshots["tables"]["factor_execution_snapshot_publications"][0]
         version = session.scalar(
             select(FactorVersion).filter_by(
                 owner_id=owner_id, id=snapshot.factor_version_id

@@ -408,3 +408,36 @@ def test_engine_result_helper_frames_are_explicit_bounded_and_private(
     )
     projected = failure_diagnostic(source, tmp_path, source_suite="engine-results")
     assert private not in projected and "https" not in projected
+
+
+@pytest.mark.parametrize(
+    ("stdout", "expected"),
+    [
+        (
+            "FACTOR_LIBRARY_NAV_V1:200,200,409",
+            {"document_status": 200, "capabilities_status": 200, "detail_status": 409},
+        ),
+        (
+            "FACTOR_LIBRARY_NAV_V1:200,200,0",
+            {"document_status": 200, "capabilities_status": 200, "detail_status": 0},
+        ),
+        ("FACTOR_LIBRARY_NAV_V1:200,200,600", None),
+        ("FACTOR_LIBRARY_NAV_V1:200,200,409 secret", None),
+        ("FACTOR_LIBRARY_NAV_V1:200,200,409\nFACTOR_LIBRARY_NAV_V1:200,200,200", None),
+    ],
+)
+def test_only_failed_engine_result_factor_statuses_escape(tmp_path, stdout, expected):
+    report = ET.Element("testsuites")
+    case = ET.SubElement(report, "testcase")
+    ET.SubElement(case, "failure").text = "FACTOR_LIBRARY_NAV_V1:200,200,500"
+    ET.SubElement(case, "system-out").text = "PRIVATE\n" + stdout
+    path = tmp_path / "private.xml"
+    path.write_bytes(ET.tostring(report))
+    projection = failure_sites(path, tmp_path, source_suite="engine-results")
+    assert len(projection) == 1
+    assert projection[0].get("factor_library_navigation") == expected
+    assert "PRIVATE" not in json.dumps(projection)
+    assert "factor_library_navigation" not in failure_sites(path, tmp_path)[0]
+    case.remove(case.find("failure"))
+    path.write_bytes(ET.tostring(report))
+    assert failure_sites(path, tmp_path, source_suite="engine-results") == []

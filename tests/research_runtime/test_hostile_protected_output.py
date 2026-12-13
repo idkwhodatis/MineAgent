@@ -348,10 +348,18 @@ def test_kernel_exit_is_distinct_from_reaped_identity(monkeypatch, state, expect
 
 
 def test_wait_kernel_exit_never_reads_docker_metadata(monkeypatch):
+    from pathlib import Path
+
     from runtimes.hostile_deadline import acceptance
 
+    def reaped_during_read(path):
+        # procfs may return ESRCH if the task exits after open().
+        raise ProcessLookupError
+
+    monkeypatch.setattr(Path, "read_text", reaped_during_read)
+    assert acceptance.process_identity(100) is None
+    assert not acceptance.live_process(100, "1")
     monkeypatch.setattr(acceptance.time, "monotonic", lambda: 1)
-    monkeypatch.setattr(acceptance, "kernel_exited", lambda *_: True)
     monkeypatch.setattr(
         acceptance, "inspect", lambda *_: pytest.fail("Docker lock dependency")
     )

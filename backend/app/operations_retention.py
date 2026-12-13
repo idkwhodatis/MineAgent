@@ -194,7 +194,7 @@ def _snapshot_manifest_keys(snapshot: dict, limits: BackupLimits) -> set[str]:
     from backend.app.declared_upload_backup import closure_for as upload_closure
 
     try:
-        upload_closure(snapshot, capabilities)
+        uploads = upload_closure(snapshot, capabilities)
     except (ValueError, TypeError, KeyError, AttributeError):
         raise RetentionError("Declared upload closure capability differs") from None
     from backend.app.rdagent_steer_operations import steer_closure
@@ -241,6 +241,28 @@ def _snapshot_manifest_keys(snapshot: dict, limits: BackupLimits) -> set[str]:
                 research_schema=capabilities.research_closure_schema,
             )
         )
+    if uploads is not None:
+        from backend.app.declared_upload_io import artifact_inventory
+
+        try:
+            datasets = uploads["tables"]["datasets"]
+            if type(datasets) is not list or len(datasets) > limits.max_files:
+                raise ValueError("Invalid upload inventory")
+            for dataset in datasets:
+                base = f"datasets/{dataset['owner_id']}/{dataset['id']}"
+                if base != dataset["storage_key"]:
+                    raise ValueError("Invalid upload dataset scope")
+                _key(
+                    base,
+                    storage=True,
+                    research_schema=capabilities.research_closure_schema,
+                )
+                for name in artifact_inventory(dataset["manifest"]):
+                    keys.add(f"{base}/{name}")
+                    if len(keys) > limits.max_files:
+                        raise ValueError("Upload file limit exceeded")
+        except (ValueError, TypeError, KeyError, AttributeError):
+            raise RetentionError("Invalid declared upload byte inventory") from None
     keys.update(item["path"] for item in snapshot["checkpoints"])
     if "factor_closure" in snapshot:
         try:
@@ -540,6 +562,9 @@ def _protected(snapshot, files, manifests, deadline):
             raise ValueError("RD retention bytes differ")
         return raw
 
+    def read_retained(key, maximum):
+        return read_rd_bytes(key, files[key]["sha256"], maximum)
+
     from backend.app.openevolve_operations import openevolve_closure
 
     try:
@@ -722,6 +747,7 @@ def _protected(snapshot, files, manifests, deadline):
             check,
             lambda key: _json_manifest(manifests[key]),
             100_000,
+            read_bytes=read_retained,
             inventory=list(files.values()),
         )
     except (ValueError, TypeError, KeyError, AttributeError):
@@ -734,7 +760,7 @@ def _protected(snapshot, files, manifests, deadline):
         validate_direct_analysis_snapshot(
             snapshot,
             capabilities,
-            lambda key, maximum: read_rd_bytes(key, files[key]["sha256"], maximum),
+            read_retained,
             100_000,
         )
     except (ValueError, TypeError, KeyError, AttributeError):
@@ -747,7 +773,7 @@ def _protected(snapshot, files, manifests, deadline):
         validate_structured_strategy_snapshot(
             snapshot,
             capabilities,
-            lambda key, maximum: read_rd_bytes(key, files[key]["sha256"], maximum),
+            read_retained,
             100_000,
         )
     except (ValueError, TypeError, KeyError, AttributeError):
@@ -822,7 +848,12 @@ def _protected(snapshot, files, manifests, deadline):
     )
 
     try:
-        validate_upload_snapshot(snapshot, capabilities, read_rd_bytes, 100_000)
+        validate_upload_snapshot(
+            snapshot,
+            capabilities,
+            read_retained,
+            100_000,
+        )
     except (ValueError, TypeError, KeyError, AttributeError):
         raise RetentionError("Declared upload lineage failed verification") from None
     for item in snapshot["references"]:

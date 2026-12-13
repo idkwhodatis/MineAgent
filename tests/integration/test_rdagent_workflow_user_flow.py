@@ -100,7 +100,7 @@ def test_normal_workflow_children_consume_frozen_inputs_and_real_numeric_results
     assert sdk.is_absolute() and sdk.is_file()
     engine = legacy._engine(drill_databases.source)
     try:
-        legacy._upgrade(engine, "032g_schema_keyset_cost")
+        legacy._upgrade(engine, "032h_provider_row_checks")
         storage = tmp_path / "workflow-provider-user-flow"
         storage.mkdir(mode=0o700)
         factory = sessionmaker(engine, expire_on_commit=False)
@@ -983,7 +983,7 @@ def test_normal_workflow_children_consume_frozen_inputs_and_real_numeric_results
                     first_version = session.get(FactorVersion, source.factor_version_id)
                     assert second_version.code == DERIVED_SOURCE
                     assert second_version.factor_id == first_version.factor_id
-                    assert second_version.parent_factor_version_id == first_version.id
+                    assert second_version.parent_version_id == first_version.id
                     assert second_version.ordinal == first_version.ordinal + 1
                     second_measured = session.scalars(
                         select(FactorDirectAnalysisOutcome).filter_by(run_id=second_id)

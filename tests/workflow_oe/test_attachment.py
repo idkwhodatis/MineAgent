@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from backend.app.models import ResearchRun
 from backend.app.oe_structured_models import OEStructuredSpec, OEStructuredSubmission
-from backend.app.oe_workflow_metadata import require_attachment
+from backend.app.oe_workflow_metadata import read_attached_spec, require_attachment
 from backend.app.oe_workflow_models import OEWorkflowSubmission
 from backend.app.research_workflow_models import (
     ResearchWorkflowRevision,
@@ -22,6 +22,7 @@ from backend.app.research_workflow_models import (
 )
 from backend.app.research_workflow_structured_public import REVISION
 from backend.app.services import DomainError
+from backend.app.structured_factor_models import StructuredStrategyVersion
 from packages.factors.contracts import canonical_bytes, digest
 from packages.openevolve_structured.workflow_run import WorkflowStructuredRunConfig
 from tests.openevolve.test_workflow_run import config as config_raw
@@ -59,7 +60,7 @@ def arranged():
         connection.execute(
             text("INSERT INTO alembic_version VALUES (:v)"), {"v": REVISION}
         )
-        for model in MODELS:
+        for model in (*MODELS, OEStructuredSpec, StructuredStrategyVersion):
             columns = [
                 column.name
                 + (" INTEGER" if isinstance(column.type, Integer) else " TEXT")
@@ -282,3 +283,27 @@ def test_dictionary_cannot_replace_typed_workflow_config(arranged):
     session, run, spec, config, _ = arranged
     with pytest.raises(ValueError, match="Exact workflow OE config"):
         require_attachment(session, run, spec, config.model_dump(mode="json"))
+
+
+def test_joined_spec_requires_original_submission_and_seed(arranged):
+    session, run, _, config, rows = arranged
+    attachment = rows[OEWorkflowSubmission]
+    seed = projection(StructuredStrategyVersion, owner_id=run.owner_id)
+    spec = projection(
+        OEStructuredSpec,
+        owner_id=run.owner_id,
+        run_id=run.id,
+        submission_id=attachment.submission_id,
+        seed_program_version_id=seed.id,
+    )
+    session.add_all([spec, seed])
+    session.flush()
+    assert read_attached_spec(session, run, config) == (spec, seed)
+    spec.submission_id = uuid4()
+    with pytest.raises(ValueError):
+        read_attached_spec(session, run, config)
+    spec.submission_id = attachment.submission_id
+    session.delete(seed)
+    session.flush()
+    with pytest.raises(ValueError):
+        read_attached_spec(session, run, config)

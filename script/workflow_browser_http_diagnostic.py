@@ -5,10 +5,13 @@ import threading
 import time
 from collections import deque
 
-_ROUTE = re.compile(
-    r"/api/v1/engine-runs/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-"
+_ID = (
+    r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-"
     r"[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
-    r"(?:/(history|inputs))?"
+)
+_ROUTE = re.compile(
+    rf"/api/v1/(?:engine-runs/{_ID}(?:/(history|inputs))?"
+    rf"|(research-workflows)/{_ID}(?:/(stages)/{_ID})?)"
 )
 MAX_OBSERVATIONS = 64
 MAX_DURATION_MS = 180_000
@@ -36,7 +39,7 @@ class WorkflowHTTPDiagnostic:
         if match is None:
             return await self.app(scope, receive, send)
         entry = {
-            "route": match[1] or "detail",
+            "route": match[1] or match[3] or match[2] or "detail",
             "status": "pending",
             "outcome": "pending",
             "started": time.monotonic(),

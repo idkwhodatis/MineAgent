@@ -166,6 +166,7 @@ def _budget_reservation_preflight(
                     ["032e_rd_workflow_cost"],
                     ["032f_shared_validation_cost"],
                     ["032g_schema_keyset_cost"],
+                    ["032h_provider_row_checks"],
                 ):
                     raise BrokerAbort("invalid_accounting")
                 decode_spec(session, run)
@@ -873,7 +874,28 @@ def validate_accounting_closure(
             raise ValueError("Budget projections do not conserve immutable ledger")
     context_keys = set()
     for context in rows("research_operation_contexts"):
-        if versioned is not None:
+        raw_context = context["context"]
+        if (
+            oe_structured
+            and type(raw_context) is dict
+            and raw_context.get("schema_version")
+            == "mineagent.oe-structured-context.v1"
+        ):
+            from packages.factors.contracts import canonical_bytes
+            from packages.openevolve_structured.contracts import SearchOperationContext
+
+            typed = SearchOperationContext.model_validate_json(
+                canonical_bytes(raw_context)
+            )
+            if (
+                typed.model_dump(mode="json") != raw_context
+                or str(typed.owner_id) != str(context["owner_id"])
+                or str(typed.run_id) != str(context["run_id"])
+            ):
+                raise ValueError(
+                    "Structured operation context differs from retained scope"
+                )
+        elif versioned is not None:
             typed = versioned.validate_context(context["context"])
         else:
             typed = FixtureContext.model_validate(context["context"])

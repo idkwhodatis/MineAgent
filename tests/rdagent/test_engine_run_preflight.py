@@ -168,3 +168,36 @@ def test_fixture_task_rejection_is_not_silent_source_substitution(
     assert result.data_eligible and "task_profile_unsupported" not in {
         r.code for r in result.reasons
     }
+
+
+def test_declared_basket_requires_installed_schema_and_verified_bytes(
+    setup_source,  # noqa: F811
+    request_body,
+    monkeypatch,
+):
+    from backend.app import engine_run_preflight as service
+    from packages.rdagent_adapter.declared_upload import PROFILE
+
+    s = setup_source
+    verified = []
+
+    def unavailable(session, **kwargs):
+        verified.append((kwargs["owner_id"], kwargs["dataset_id"]))
+        raise DomainError("dataset_bytes_unavailable", "Missing source", 409)
+
+    monkeypatch.setattr(service, "resolve_dataset_preflight", unavailable)
+    for installed, profile, reason in (
+        (False, PROFILE, "dataset_format_unsupported"),
+        (True, "unknown", "dataset_format_unsupported"),
+        (True, PROFILE, "dataset_bytes_unavailable"),
+    ):
+        monkeypatch.setattr(
+            service,
+            "declared_upload_in_session",
+            lambda session, enabled=installed: enabled,
+        )
+        s.dataset.manifest = {"schema_version": 3, "profile": profile}
+        result = preflight(s.session, s.fence.owner_id, request_body, s.settings)
+        assert not result.data_eligible and not result.can_submit
+        assert result.reasons[0].code == reason
+    assert verified == [(s.fence.owner_id, s.dataset.id)]

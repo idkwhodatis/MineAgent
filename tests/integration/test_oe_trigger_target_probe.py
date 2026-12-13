@@ -18,6 +18,11 @@ from tests.integration.test_row_validation_invariants import catalog, execute_sq
 pytestmark = pytest.mark.postgres
 
 
+@pytest.fixture
+def migrated_engine(keyset_engine):
+    return keyset_engine
+
+
 def uid(value):
     return UUID(int=value)
 

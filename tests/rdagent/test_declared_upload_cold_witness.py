@@ -276,3 +276,49 @@ def test_snapshot_history_reconstructs_nonempty_declared_witness(
                 history.check_configured_history(
                     Session(), publication, SimpleNamespace(storage_root=tmp_path)
                 )
+
+
+def test_calendar_replays_declared_bytes_only_on_supported_revisions(witness):
+    from backend.app import factor_analysis_backup as analysis
+    from backend.app.factor_analysis_calendar import cold_calendar
+
+    _, kwargs, blobs, dataset = witness
+    tables = kwargs["tables"]
+    config = FactorResearchConfig.model_validate(
+        tables["factor_research_specs"][0]["config"]
+    )
+    plan = tables["factor_analysis_plans"][0]
+    direct = {name: [] for name in analysis.FIELDS}
+    direct["factor_analysis_plans"] = [
+        dict(
+            plan,
+            objective={},
+            objective_canonical="{}",
+            objective_sha256=digest({}),
+            qlib_image_id="sha256:" + "a" * 64,
+            qlib_installed_parent_image_id="sha256:" + "b" * 64,
+            analysis_dependency_lock_sha256="c" * 64,
+            created_at="2026-01-01T00:00:00+00:00",
+        )
+    ]
+    direct["dataset_versions"] = [
+        {key: dataset[key] for key in analysis.FIELDS["dataset_versions"].split()}
+    ]
+    closure = {"schema_version": analysis.SCHEMA, "tables": direct}
+
+    def replay(enabled):
+        return cold_calendar(
+            config,
+            plan,
+            closure,
+            lambda key: pytest.fail("Expected original upload bytes"),
+            declared_upload=enabled,
+            read_bytes=kwargs["read_bytes"],
+        )
+
+    with pytest.raises(ValueError, match="upload support"):
+        replay(False)
+    assert replay(True).sha256 == config.input.calendar_sha256
+    blobs[dataset["storage_key"] + "/sources/0/source.csv"] += b" "
+    with pytest.raises(ValueError):
+        replay(True)
