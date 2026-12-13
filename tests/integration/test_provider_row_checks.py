@@ -26,9 +26,47 @@ def test_provider_row_checks_round_trip(keyset_engine):
         assert {r[0] for r in set(after[0]) - set(before[0])} == set(
             migration.oe.CHANGED + migration.rd.CHANGED + (migration.ROOT_READER,)
         )
-        assert not set(before[1]) - set(after[1])
+        removed = set(before[1]) - set(after[1])
+        assert [(r[0], r[1]) for r in removed] == [
+            ("research_runs", migration.RUN_CHECK)
+        ]
         added = set(after[1]) - set(before[1])
-        assert len(added) == 16
+        assert len(added) == 17
+        (updated,) = [r for r in added if r[1] == migration.RUN_CHECK]
+        assert "mineagent.oe-structured-provider-run.v2" in updated[2]
+        assert "mineagent.oe-structured-provider-run.v1" in updated[2]
+        assert "mineagent_oes_contract" in updated[2]
+        from packages.factors.contracts import canonical_bytes
+        from packages.openevolve_structured.workflow_run import (
+            WorkflowStructuredRunConfig,
+        )
+        from tests.openevolve.test_workflow_run import config as oe_workflow
+
+        # Exercise the installed table predicate with a typed workflow run.
+        # No provider, budget, or successful execution rows are manufactured.
+        connection.exec_driver_sql(
+            "CREATE TEMP TABLE oe_run_test ON COMMIT DROP AS "
+            "SELECT * FROM research_runs WITH NO DATA"
+        )
+        connection.exec_driver_sql("ALTER TABLE oe_run_test ADD " + updated[2])
+        child = WorkflowStructuredRunConfig.model_validate_json(
+            canonical_bytes(oe_workflow())
+        )
+        connection.exec_driver_sql(
+            """INSERT INTO oe_run_test
+            (purpose,engine,generation,config,dataset_version_id,research_image_digest)
+            VALUES ('strategy_search','openevolve',1,%s::jsonb,%s,%s)""",
+            (
+                child.model_dump_json(),
+                child.fixed_inputs.dataset_version_id,
+                child.runtime.controller_image_id,
+            ),
+        )
+        with pytest.raises(DBAPIError) as bad_child, connection.begin_nested():
+            connection.exec_driver_sql(
+                "UPDATE oe_run_test SET config=config-'workflow_context'"
+            )
+        assert bad_child.value.orig.sqlstate == "23514"
         assert all(validated and not deferred for _, _, _, validated, deferred in added)
         connection.exec_driver_sql(
             "CREATE TEMP TABLE workflow_root_test (plan_canonical text, plan_sha256 text, "

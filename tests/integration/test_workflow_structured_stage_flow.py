@@ -1,8 +1,8 @@
 """Restore the 031 control state, then run the provider bridge on current SQL.
 
 The completed graph requires the 032a terminal checks and 032c provider tables.
-Restore it before release, after adding notes, and again after a populated
-032f to 032g upgrade. All restores use separate destinations.
+Upgrade the 031 controls through 032f and 032g before admitting OE v2.
+Restore the full graph before release, after notes and after rollback refusal. All restores use separate destinations.
 """
 
 import os
@@ -102,7 +102,14 @@ def test_actual_final_rd_checkpoint_drives_one_oe_stage_and_exact031_restore(
                 control_root / "restored",
             )
             assert manifest["schema_revision"] == "031_workflow_structured_stage"
+            from workflow_keyset_upgrade import (
+                assert_keyset_upgrade,
+                assert_protected_history_and_restore,
+            )
+
             legacy._upgrade(source, "032_normal_oe_note_pins")
+            legacy._upgrade(source, "032f_shared_validation_cost")
+            assert_keyset_upgrade(source)
             legacy._upgrade(source, "032h_provider_row_checks")
             completed = run_bridge(env, source, tmp_path)
             assert_restore(drill_databases, tmp_path, source, env, completed)
@@ -120,13 +127,11 @@ def test_actual_final_rd_checkpoint_drives_one_oe_stage_and_exact031_restore(
                 expected_revision="032h_provider_row_checks",
             )
             assert (len(env.rd_calls), len(env.oe_calls)) == call_counts
-            # Recheck the populated graph with the predecessor validators.
+            # The 032f reverse outbox guards remain installed at head.
             from oe_outbox_guard_native import assert_native_workflow_outbox_retained
 
-            legacy._downgrade(source, "032f_shared_validation_cost")
             assert_native_workflow_outbox_retained(source, completed.oe_run_id)
             assert (len(env.rd_calls), len(env.oe_calls)) == call_counts
-            from workflow_keyset_upgrade import assert_upgrade_and_restore
 
             assert (
                 len(
@@ -141,7 +146,7 @@ def test_actual_final_rd_checkpoint_drives_one_oe_stage_and_exact031_restore(
             )
             keyset_root = tmp_path / "keyset-workflow-roundtrip"
             keyset_root.mkdir(mode=0o700)
-            assert_upgrade_and_restore(
+            assert_protected_history_and_restore(
                 replace(keyset_restore_databases, source=drill_databases.source),
                 keyset_root,
                 source,
@@ -149,7 +154,6 @@ def test_actual_final_rd_checkpoint_drives_one_oe_stage_and_exact031_restore(
                 completed,
                 notes,
             )
-            legacy._upgrade(source, "032h_provider_row_checks")
             assert (len(env.rd_calls), len(env.oe_calls)) == call_counts
     finally:
         source.dispose()

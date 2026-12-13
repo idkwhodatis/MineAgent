@@ -401,6 +401,20 @@ def test_diagnostic_wraps_only_original_first_drain_without_changing_assertions(
     assert ast.unparse(wrapper.body[0]) == "drain(env.factory, env.settings)"
     index = bridge.body.index(wrapper)
     bridge.body[index : index + 1] = wrapper.body
+    # Strip only the second, OE-specific diagnostic context as well. Keep
+    # the original full bridge and both real drains under the frozen digest.
+    (oe_wrapper,) = [
+        n
+        for n in bridge.body
+        if isinstance(n, ast.With)
+        and len(n.items) == 1
+        and ast.unparse(n.items[0].context_expr)
+        == "diagnose_oe_queue(env.factory, oe_run_id)"
+    ]
+    assert len(oe_wrapper.body) == 1
+    assert ast.unparse(oe_wrapper.body[0]) == "drain(env.factory, env.settings)"
+    index = bridge.body.index(oe_wrapper)
+    bridge.body[index : index + 1] = oe_wrapper.body
     assert hashlib.sha256(
         ast.dump(bridge, include_attributes=False).encode()
     ).hexdigest() == (

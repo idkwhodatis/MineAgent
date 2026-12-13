@@ -1,6 +1,8 @@
 """Batch observer adversarial doubles; actual Docker proof remains a separate gate."""
 
-from unittest.mock import Mock
+import io
+import json
+from unittest.mock import MagicMock, Mock
 
 import pytest
 
@@ -10,11 +12,71 @@ from tests.openevolve import test_operational_daemon_identity as predecessor
 
 
 @pytest.fixture
+def daemon(monkeypatch):
+    stream = MagicMock()
+    stream.__enter__.return_value = stream
+    monkeypatch.setattr(module.socket, "AF_UNIX", 1, raising=False)
+    monkeypatch.setattr(module, "_DeadlineSocket", lambda *_: stream)
+
+    def respond(value, status=200):
+        body = json.dumps(value).encode()
+        stream.makefile.return_value = io.BytesIO(
+            f"HTTP/1.1 {status} response\r\nContent-Length: {len(body)}\r\n\r\n".encode()
+            + body
+        )
+
+    return module._DaemonReader(module.time.monotonic() + 60), stream, respond
+
+
+def test_fresh_fixed_local_inspect_and_top_reads(daemon):
+    reader, stream, respond = daemon
+    cid = "d" * 64
+    respond({"Id": cid})
+    assert reader.inspect(cid) == {"Id": cid}
+    header, *rows = predecessor.RAW.decode().splitlines()
+    respond({"Titles": header.split(), "Processes": [r.split() for r in rows]})
+    assert reader.top(cid) == predecessor.RAW
+    assert stream.connect.call_count == 2
+    assert all(
+        c.args == ("/var/run/docker.sock",) for c in stream.connect.call_args_list
+    )
+    requests = [c.args[0].split(b"\r\n")[0] for c in stream.sendall.call_args_list]
+    assert requests == [
+        f"GET /v1.47/containers/{cid}/json HTTP/1.1".encode(),
+        f"GET /v1.47/containers/{cid}/top?ps_args=-eo%20pid,uid,ppid,pidns,comm HTTP/1.1".encode(),
+    ]
+
+
+@pytest.mark.parametrize(
+    "status,value",
+    [
+        (302, {}),
+        (200, {"data": "a" * 65536}),
+        (200, []),
+        (200, {"Titles": "PID UID PPID PIDNS COMMAND", "Processes": []}),
+        (
+            200,
+            {
+                "Titles": ["PID", "UID", "PPID", "PIDNS", "COMMAND"],
+                "Processes": [["1", "0", "0", "1", "a\n2 0 0 2 b"]],
+            },
+        ),
+    ],
+)
+def test_daemon_reader_rejects_invalid_responses(daemon, status, value):
+    reader, stream, respond = daemon
+    respond(value, status)
+    with pytest.raises(ProcessError):
+        reader.top("d" * 64)
+    assert stream.connect.call_count == 1
+
+
+@pytest.fixture
 def batch(monkeypatch):
     observer = predecessor.observer.__wrapped__(monkeypatch)
     observer.hosts[102] = (102, 502, "0::/unit\n", 101, (65533,) * 4, (65533,) * 4)
-    raw = observer.cli._command.return_value[1] + b"102 65533 101 4026532777 python\n"
-    observer.cli._command.return_value = (0, raw)
+    raw = observer.cli.top.return_value + b"102 65533 101 4026532777 python\n"
+    observer.cli.top.return_value = raw
     observer.raw = raw
     return observer
 
@@ -26,7 +88,7 @@ def test_two_complete_snapshots_share_only_outer_inspects(batch):
     assert tuple(i.host_pid for i in identities) == (100, 101, 102)
     assert tuple(i.start_ticks for i in identities) == (500, 501, 502)
     assert {i.pid_namespace for i in identities} == {"pid:[4026532777]"}
-    assert batch.cli._inspect.call_count == batch.cli._command.call_count == 2
+    assert batch.cli.inspect.call_count == batch.cli.top.call_count == 2
     assert [call.args[0] for call in batch.host.call_args_list] == [
         100,
         101,
@@ -35,10 +97,10 @@ def test_two_complete_snapshots_share_only_outer_inspects(batch):
         101,
         100,
     ] * 2
-    for call in batch.cli._command.call_args_list:
-        assert call.args == (["top", "d" * 64, "-eo", module.TOP_FIELDS],)
+    for call in batch.cli.top.call_args_list:
+        assert call.args == ("d" * 64,)
     batch.value.observe_members(101, 102)
-    assert batch.cli._command.call_count == 4  # Never reuse a prior call.
+    assert batch.cli.top.call_count == 4  # Never reuse a prior call.
 
 
 @pytest.mark.parametrize("target", [100, 101, 102])
@@ -108,7 +170,7 @@ def test_namespace_drift_between_daemon_snapshots_rejected(batch, target):
         )
         + b"\n"
     )
-    batch.cli._command.side_effect = [(0, batch.raw), (0, changed)]
+    batch.cli.top.side_effect = [batch.raw, changed]
     with pytest.raises(ProcessError):
         batch.value.observe_members(101, 102)
 
@@ -126,7 +188,7 @@ def test_top_inventory_cannot_substitute_for_exact_members(batch, change):
         "parent": row.replace(b" 101 ", b" 100 "),
         "malformed": row.replace(b"4026532777", b"0"),
     }[change]
-    batch.cli._command.return_value = (0, batch.raw.replace(row, replacement))
+    batch.cli.top.return_value = batch.raw.replace(row, replacement)
     with pytest.raises(ProcessError):
         batch.value.observe_members(101, 102)
 
@@ -148,7 +210,7 @@ def test_unit_drift_rejected_at_either_inspect(batch, field, value, when):
         bad[field] = value
     else:
         bad["State"][field] = value
-    batch.cli._inspect.side_effect = (
+    batch.cli.inspect.side_effect = (
         [bad, batch.document] if when == "before" else [batch.document, bad]
     )
     with pytest.raises(ProcessError):
@@ -180,5 +242,5 @@ def test_original_deadline_checked_throughout_batch(batch, monkeypatch, late_at)
 def test_invalid_member_inventory_fails_before_io(batch, controller, worker):
     with pytest.raises(ProcessError):
         batch.value.observe_members(controller, worker)
-    batch.cli._inspect.assert_not_called()
-    batch.cli._command.assert_not_called()
+    batch.cli.inspect.assert_not_called()
+    batch.cli.top.assert_not_called()

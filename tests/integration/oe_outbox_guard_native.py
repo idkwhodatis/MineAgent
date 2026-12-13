@@ -1,8 +1,7 @@
 """Rollback-only outbox regression on the genuine successful workflow OE graph.
 
-Call only after the existing native031 flow and historical031/032 restores have
-passed, and after upgrading that same source to032f. No graph is manufactured or
-replaced here, and no provider, process or runtime deadline is changed.
+Run on the successful v2 graph at head with the 032f guards still installed.
+No graph is manufactured or replaced here.
 """
 
 import pytest

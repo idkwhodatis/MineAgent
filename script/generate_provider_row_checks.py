@@ -16,6 +16,7 @@ TARGET = (
 RD_CHECK = "ck_rd_workflow_run_config"
 ROOT_CHECK = "ck_workflow_creation_payloads"
 ROOT_READER = "mineagent_workflow_consistent"
+RUN_CHECK = "ck_research_run_legacy_config"
 ROOT_EXPRESSION = """@SCHEMA@.mineagent_workflow_raw(plan_canonical,plan_sha256,'plan') IS TRUE
  AND @SCHEMA@.mineagent_workflow_raw(creation_canonical,creation_sha256,'create') IS TRUE
  AND @SCHEMA@.mineagent_rd_provider_config(plan_canonical::jsonb->'research_template') IS TRUE"""
@@ -150,6 +151,47 @@ END $root$;"""
     )
 
 
+def run_config_check():
+    sql = rd.prior.literal("028_oe_structured_search.py")
+    marker = f"ADD CONSTRAINT {RUN_CHECK} CHECK "
+    if sql.count(marker) != 1:
+        raise ValueError("Exact 028 run check required")
+    return sql.split(marker)[1].split(";", 1)[0]
+
+
+def workflow_admission(direction):
+    # 031 introduced the v2 graph and contract but the table still only
+    # accepted the original user-submitted v1 discriminator from 028.
+    old = run_config_check()
+    new = oe.base.replace_once(
+        old,
+        "config->>'schema_version'='mineagent.oe-structured-provider-run.v1'",
+        "config->>'schema_version' IN ('mineagent.oe-structured-provider-run.v1','mineagent.oe-structured-provider-run.v2')",
+    )
+    guard = ""
+    if direction == "downgrade":
+        old, new = new, old
+        guard = """DO $guard$ BEGIN
+ IF EXISTS(SELECT 1 FROM @SCHEMA@.research_runs
+ WHERE config->>'schema_version'='mineagent.oe-structured-provider-run.v2')
+ THEN RAISE EXCEPTION 'Retained workflow OE runs prevent downgrade'; END IF;
+END $guard$;"""
+    # Compare the server's parsed CHECKs, including the installed bindings,
+    # before replacing anything. PostgreSQL validates both on retained rows.
+    return f"""{guard}
+ALTER TABLE @SCHEMA@.research_runs ADD CONSTRAINT ck_032h_expected CHECK {old};
+DO $original$ BEGIN
+ IF NOT EXISTS(SELECT 1 FROM pg_constraint a JOIN pg_constraint b
+ ON b.conrelid=a.conrelid AND b.conname='ck_032h_expected'
+ WHERE a.conrelid='@SCHEMA@.research_runs'::regclass AND a.conname='{RUN_CHECK}'
+ AND a.contype='c' AND a.convalidated AND NOT a.condeferrable
+ AND pg_get_constraintdef(a.oid)=pg_get_constraintdef(b.oid))
+ THEN RAISE EXCEPTION 'Unexpected research run configuration constraint'; END IF;
+END $original$;
+ALTER TABLE @SCHEMA@.research_runs DROP CONSTRAINT ck_032h_expected,
+ DROP CONSTRAINT {RUN_CHECK}, ADD CONSTRAINT {RUN_CHECK} CHECK {new};"""
+
+
 def payload(direction):
     if direction == "upgrade":
         statements = [
@@ -167,7 +209,7 @@ def payload(direction):
             oe.render_downgrade_sql(),
             f"ALTER TABLE @SCHEMA@.research_runs DROP CONSTRAINT {RD_CHECK};",
         ]
-    return "\n".join(statements)
+    return "\n".join([workflow_admission(direction), *statements])
 
 
 def document():

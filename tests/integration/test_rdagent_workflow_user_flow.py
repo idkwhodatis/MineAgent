@@ -983,7 +983,7 @@ def test_normal_workflow_children_consume_frozen_inputs_and_real_numeric_results
                     first_version = session.get(FactorVersion, source.factor_version_id)
                     assert second_version.code == DERIVED_SOURCE
                     assert second_version.factor_id == first_version.factor_id
-                    assert second_version.parent_factor_version_id == first_version.id
+                    assert second_version.parent_version_id == first_version.id
                     assert second_version.ordinal == first_version.ordinal + 1
                     second_measured = session.scalars(
                         select(FactorDirectAnalysisOutcome).filter_by(run_id=second_id)

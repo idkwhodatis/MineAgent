@@ -1,4 +1,4 @@
-"""Actual031 HTTP/workflow/RD/OE bridge fixture; only localhost provider is doubled.
+"""HTTP/workflow/RD/OE bridge fixture. Only the localhost provider is doubled.
 
 No successful child, checkpoint, consumption, terminal, release or score row is
 inserted. Existing synthetic retained marketdata is a declared fixture, not a
@@ -13,6 +13,7 @@ from types import SimpleNamespace as NS
 from uuid import UUID, uuid4
 
 from fastapi.testclient import TestClient
+from oe_queue_diagnostic import diagnose_oe_queue
 from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
 
@@ -472,7 +473,8 @@ def run_bridge(env, engine, tmp_path):
             select(ResearchWorkflowCheckpoint).filter_by(stage_id=oe_stage_id)
         ).all()
         assert session.get(ResearchRun, oe_run_id).status == "queued"
-    drain(env.factory, env.settings)
+    with diagnose_oe_queue(env.factory, oe_run_id):
+        drain(env.factory, env.settings)
     with env.factory() as session:
         assert session.get(ResearchRun, oe_run_id).status == "succeeded"
         candidates = session.scalars(
