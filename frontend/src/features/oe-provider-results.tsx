@@ -16,6 +16,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { deploymentUrl } from "@/lib/deployment";
+import { createHistoryReader } from "@/lib/research-workflows";
 import type {
   NormalExecutionRecord,
   NormalExecutionView,
@@ -294,6 +295,7 @@ function SelectedResults({
   onObservation?: (value: OEObservation) => void;
 }) {
   const [ready, setReady] = useState<Set<string>>(new Set());
+  const [readHistory] = useState(createHistoryReader);
   const [compare, setCompare] = useState(false);
   const pair = useQuery({
     queryKey: [
@@ -329,6 +331,7 @@ function SelectedResults({
     <>
       {before && (
         <ReleasedExecution
+          readHistory={readHistory}
           ownerId={ownerId}
           runId={runId}
           record={before}
@@ -338,6 +341,7 @@ function SelectedResults({
         />
       )}
       <ReleasedExecution
+        readHistory={readHistory}
         ownerId={ownerId}
         runId={runId}
         record={after}
@@ -385,6 +389,7 @@ function SelectedResults({
   );
 }
 function ReleasedExecution({
+  readHistory,
   ownerId,
   runId,
   record,
@@ -397,13 +402,16 @@ function ReleasedExecution({
   record: NormalExecutionRecord;
   side: string;
   onRead: (id: string) => void;
+  readHistory: ReturnType<typeof createHistoryReader>;
   onObservation?: (value: OEObservation) => void;
 }) {
   const result = useQuery({
     queryKey: ["oe-normal-result", ownerId, runId, record.execution_id],
     queryFn: async ({ signal }) =>
       exactNormalResult(
-        await oeResult(runId, record.execution_id!, signal),
+        await readHistory(signal, () =>
+          oeResult(runId, record.execution_id!, signal),
+        ),
         runId,
         record,
       ),
