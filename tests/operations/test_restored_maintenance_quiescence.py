@@ -56,6 +56,42 @@ def check(root):
         assert_maintenance_quiescent(root, root_fd=fd)
 
 
+def test_stopped_structured_controller_requires_exact_completion_when_present(tmp_path):
+    from tests.openevolve.test_structured_controller_sql import actual_documents
+
+    records = actual_documents(tmp_path)
+    admission = records[0].intent.admission
+    control = (
+        tmp_path
+        / "research-processes"
+        / str(admission.owner_id)
+        / str(admission.id)
+        / "control"
+    )
+    control.mkdir(parents=True)
+    for name, document in zip(
+        ("launch", "identity", "child", "stop", "completion"), records, strict=True
+    ):
+        path = control / (name + ".json")
+        path.write_bytes(canonical(document.model_dump(mode="json")))
+        path.chmod(0o600)
+    check(tmp_path)
+    completion = control / "completion.json"
+    completion.chmod(0o400)
+    check(tmp_path)
+    completion.chmod(0o600)
+    altered = records[-1].model_dump(mode="json")
+    altered["stop_sha256"] = "0" * 64
+    completion.write_bytes(canonical(altered))
+    with pytest.raises(ProcessError):
+        check(tmp_path)
+    completion.unlink()
+    check(tmp_path)
+    (control / "stop.json").unlink()
+    with pytest.raises(ProcessError):
+        check(tmp_path)
+
+
 @pytest.mark.parametrize("kind", [*FACTORIES, "numeric", "legacy"])
 @pytest.mark.parametrize("mode", [0o400, 0o600])
 def test_restore_copy_and_original_modes_have_identical_stopped_evidence(

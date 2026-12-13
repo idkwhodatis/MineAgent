@@ -63,7 +63,11 @@ jobs:
           source=Path('var/numeric-private/contracts.xml')
           summarize(source,Path('var/numeric-proof/contracts-outcomes.xml'))
           cases=list(ET.parse(source).getroot().iter('testcase'))
-          assert len(cases) == 6075
+          assert len(cases) == 6076
+          assert sum(
+              case.get('name') == 'test_stopped_structured_controller_requires_exact_completion_when_present'
+              for case in cases
+          ) == 1
           assert sum(
               case.get('name') == 'test_normal_note_gate_accepts_exact_known_maintenance[032h_provider_row_checks]'
               for case in cases

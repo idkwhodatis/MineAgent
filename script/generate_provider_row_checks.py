@@ -26,6 +26,9 @@ ROOT_READER = "mineagent_workflow_consistent"
 RUN_CHECK = "ck_research_run_legacy_config"
 OE_GRAPH = "mineagent_oes_graph_check"
 OE_EPOCH = "mineagent_oes_epoch_check"
+OE_BOOTSTRAP = "ck_oes_bootstrap_shape"
+OE_PROGRAM = "ck_structured_program_bytes"
+PROGRAM_EXPRESSION = "@SCHEMA@.mineagent_structured_raw_commitment(program_canonical,program,program_sha256,65536) IS TRUE"
 OE_APPLICATION = "mineagent_oes_application_check"
 OE_PROVIDER = "mineagent_oes_provider_check"
 OE_CONSUMPTION = "mineagent_oe_workflow_consumption"
@@ -298,6 +301,24 @@ def controller_manifest_sha():
     return f"encode(sha256(convert_to({raw},'UTF8')),'hex')"
 
 
+def bootstrap_rule():
+    # Keep the original standalone JSON schema verbatim. The workflow version
+    # has a separate schema and must still match the owning spec at commit.
+    _, rule = oe.candidate(OE_EPOCH).split("rule jsonb:=")
+    rule, _ = rule.split(";\nBEGIN", 1)
+    if not rule.startswith("'{") or not rule.endswith("}'::jsonb"):
+        raise ValueError("Expected one frozen bootstrap rule")
+    return rule
+
+
+def bootstrap_expression():
+    rule = bootstrap_rule()
+    return f"""(CASE bootstrap_canonical::jsonb->>'schema_version'
+ WHEN 'mineagent.oe-structured-bootstrap.v3' THEN @SCHEMA@.mineagent_oe_workflow_shape('bootstrap',bootstrap_canonical::jsonb)
+ WHEN 'mineagent.oe-structured-bootstrap.v2' THEN @SCHEMA@.mineagent_rd_schema(bootstrap_canonical::jsonb,{rule},coalesce({rule}->'$defs','{{}}'::jsonb),0)
+ ELSE false END) IS TRUE"""
+
+
 def oe_readers():
     # The graph checks its declaration first, then visits every epoch,
     # candidate, execution and outcome. Nested spec checks still require
@@ -308,6 +329,11 @@ def oe_readers():
         "FROM @SCHEMA@.oe_workflow_submissions q WHERE q.run_id=rid;\n"
     )
     spec = oe.base.replace_once(oe.candidate(OE_SPEC), attachment, "")
+    spec = oe.base.replace_once(
+        spec,
+        " OR @SCHEMA@.mineagent_structured_raw_commitment(v.program_canonical,v.program,v.program_sha256,65536) IS NOT TRUE\n",
+        " OR v.id IS NULL\n",
+    )
     call = " PERFORM @SCHEMA@.mineagent_oes_spec_check(rid);\n"
     graph = oe.base.replace_once(oe.original(OE_GRAPH), call, call + attachment)
     # The plan bytes are already proved against this exact immutable root.
@@ -333,6 +359,12 @@ def oe_readers():
         oe.candidate(OE_EPOCH),
         "j->>'config_sha256' IS DISTINCT FROM s.config_sha256",
         "j->>'config_sha256' IS DISTINCT FROM " + controller_manifest_sha(),
+    )
+    epoch = oe.base.replace_once(epoch, " rule jsonb:=" + bootstrap_rule() + ";", "")
+    epoch = oe.base.replace_once(
+        epoch,
+        "IF (CASE WHEN s.config->>'schema_version'='mineagent.oe-structured-provider-run.v2' THEN @SCHEMA@.mineagent_oe_workflow_shape('bootstrap',j) ELSE @SCHEMA@.mineagent_rd_schema(j,rule,coalesce(rule->'$defs','{}'::jsonb),0) END) IS NOT TRUE",
+        "IF j->>'schema_version' IS DISTINCT FROM (CASE WHEN s.config->>'schema_version'='mineagent.oe-structured-provider-run.v2' THEN 'mineagent.oe-structured-bootstrap.v3' ELSE 'mineagent.oe-structured-bootstrap.v2' END)",
     )
     return {OE_SPEC: spec, OE_GRAPH: graph, OE_ATTACHMENT: binding, OE_EPOCH: epoch}
 
@@ -448,6 +480,8 @@ def payload(direction):
             root_reader(),
             f"ALTER TABLE @SCHEMA@.research_runs ADD CONSTRAINT {RD_CHECK} CHECK ({RD_EXPRESSION});",
             f"ALTER TABLE @SCHEMA@.research_model_operations ADD CONSTRAINT {REQUEST_CHECK} CHECK ({REQUEST_EXPRESSION});",
+            f"ALTER TABLE @SCHEMA@.oe_structured_epochs ADD CONSTRAINT {OE_BOOTSTRAP} CHECK ({bootstrap_expression()});",
+            f"ALTER TABLE @SCHEMA@.structured_strategy_versions ADD CONSTRAINT {OE_PROGRAM} CHECK ({PROGRAM_EXPRESSION});",
             oe_sql,
             readers[OE_GRAPH],
             application_reader(),
@@ -468,6 +502,8 @@ def payload(direction):
             ),
             f"ALTER TABLE @SCHEMA@.research_workflows DROP CONSTRAINT {ROOT_CHECK};",
             oe.render_downgrade_sql(),
+            f"ALTER TABLE @SCHEMA@.oe_structured_epochs DROP CONSTRAINT {OE_BOOTSTRAP};",
+            f"ALTER TABLE @SCHEMA@.structured_strategy_versions DROP CONSTRAINT {OE_PROGRAM};",
             f"ALTER TABLE @SCHEMA@.research_model_operations DROP CONSTRAINT {REQUEST_CHECK};",
             f"ALTER TABLE @SCHEMA@.research_runs DROP CONSTRAINT {RD_CHECK};",
         ]

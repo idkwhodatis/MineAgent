@@ -57,7 +57,7 @@ def test_provider_row_checks_round_trip(keyset_engine):
             ("research_runs", migration.RUN_CHECK)
         ]
         added = set(after[1]) - set(before[1])
-        assert len(added) == 22
+        assert len(added) == 24
         for table in ("commands", "revisions", "stages", "checkpoints"):
             assert any(
                 r[:2] == (f"research_workflow_{table}", f"ck_workflow_{table}_payload")
@@ -131,6 +131,47 @@ def test_provider_row_checks_round_trip(keyset_engine):
 
         manifest_sha = migration.controller_manifest_sha()
         assert manifest_sha in readers[migration.OE_EPOCH]
+        from packages.openevolve_structured.provider_bootstrap import (
+            ProviderStructuredBootstrap,
+            runtime_profile_sha256,
+        )
+        from tests.openevolve.test_workflow_prompt import bootstrap
+
+        assert "mineagent_rd_schema(" not in readers[migration.OE_EPOCH]
+        assert "mineagent.oe-structured-bootstrap.v3" in readers[migration.OE_EPOCH]
+        expression = migration.bootstrap_expression().replace("@SCHEMA@.", "")
+        declaration = bootstrap().model_dump(mode="json")
+        standalone = {
+            k: v for k, v in declaration.items() if not k.startswith("workflow_context")
+        }
+        standalone.update(
+            schema_version="mineagent.oe-structured-bootstrap.v2",
+            runtime_profile_sha256=runtime_profile_sha256(),
+        )
+        ProviderStructuredBootstrap.model_validate_json(canonical_bytes(standalone))
+        for raw, valid in (
+            (declaration, True),
+            (standalone, True),
+            ({**standalone, "schema_version": declaration["schema_version"]}, False),
+            (
+                {
+                    **declaration,
+                    "schema_version": "mineagent.oe-structured-bootstrap.v2",
+                },
+                False,
+            ),
+            ({**declaration, "workflow_context": None}, False),
+            ({**declaration, "schema_version": "unknown"}, False),
+        ):
+            assert (
+                connection.exec_driver_sql(
+                    "SELECT "
+                    + expression
+                    + " FROM (VALUES (%s::text)) e(bootstrap_canonical)",
+                    (canonical_bytes(raw).decode(),),
+                ).scalar_one()
+                is valid
+            )
         seed = canonical_bytes(
             CandidateDocument(program=child.search.domain.seed_program)
         )
