@@ -10,6 +10,7 @@ from backend.app.engine_run_submission_schemas import (
 )
 from backend.app.models import DatasetVersion
 from backend.app.rdagent_configured_source import resolve_dataset_preflight
+from backend.app.rdagent_snapshot_config import declared_upload_in_session
 from backend.app.services import DomainError
 from packages.factors.contracts import digest
 from packages.rdagent_adapter.contracts import FrozenResearchInput
@@ -36,17 +37,31 @@ def reason(code, message):
     return PreflightReason(code=code, message=message)
 
 
-def dataset_options(session, owner_id, offset=0, limit=25):
-    from backend.app.rdagent_snapshot_config import declared_upload_in_session
+def _supported_format(session, manifest, *, declared_installed=None):
+    from packages.rdagent_adapter.declared_upload import PROFILE
 
-    declared_installed = declared_upload_in_session(session)
-
-    def supported(row):
-        return row.manifest.get("schema_version") == "marketdata.v1" or (
-            declared_installed
-            and row.manifest.get("schema_version") == 3
-            and row.manifest.get("profile") == "mineagent.declared-upload-basket.v1"
+    schema = manifest.get("schema_version")
+    return schema == "marketdata.v1" or (
+        type(schema) is int
+        and schema == 3
+        and manifest.get("profile") == PROFILE
+        and (
+            declared_upload_in_session(session)
+            if declared_installed is None
+            else declared_installed
         )
+    )
+
+
+def _unsupported_format():
+    return reason(
+        "dataset_format_unsupported",
+        "This profile requires retained marketdata.v1 daily artifacts or a supported declared upload basket.",
+    )
+
+
+def dataset_options(session, owner_id, offset=0, limit=25):
+    declared_installed = declared_upload_in_session(session)
 
     rows = session.scalars(
         select(DatasetVersion)
@@ -55,26 +70,26 @@ def dataset_options(session, owner_id, offset=0, limit=25):
         .offset(offset)
         .limit(limit)
     ).all()
-    return [
-        EngineDatasetOption(
-            id=row.id,
-            source=row.source,
-            name=row.name,
-            start_date=row.start_date,
-            end_date=row.end_date,
-            market=row.market,
-            is_synthetic=row.is_synthetic,
-            content_sha256=row.content_sha256,
-            eligibility="not_checked" if supported(row) else "unsupported",
-            reason=None
-            if supported(row)
-            else reason(
-                "dataset_format_unsupported",
-                "This initial profile requires retained marketdata.v1 daily source artifacts.",
-            ),
+    options = []
+    for row in rows:
+        supported = _supported_format(
+            session, row.manifest, declared_installed=declared_installed
         )
-        for row in rows
-    ]
+        options.append(
+            EngineDatasetOption(
+                id=row.id,
+                source=row.source,
+                name=row.name,
+                start_date=row.start_date,
+                end_date=row.end_date,
+                market=row.market,
+                is_synthetic=row.is_synthetic,
+                content_sha256=row.content_sha256,
+                eligibility="not_checked" if supported else "unsupported",
+                reason=None if supported else _unsupported_format(),
+            )
+        )
+    return options
 
 
 def preflight(session, owner_id, request, settings):
@@ -89,13 +104,8 @@ def preflight(session, owner_id, request, settings):
     reasons = []
     frozen = None
     cutoffs = 0
-    if dataset.manifest.get("schema_version") != "marketdata.v1":
-        reasons.append(
-            reason(
-                "dataset_format_unsupported",
-                "This profile requires retained marketdata.v1 daily source artifacts.",
-            )
-        )
+    if not _supported_format(session, dataset.manifest):
+        reasons.append(_unsupported_format())
     else:
         try:
             source = resolve_dataset_preflight(

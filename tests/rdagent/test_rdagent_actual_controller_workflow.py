@@ -109,7 +109,7 @@ def test_controller_gate_requires_complete_contract_and_persistence_inventory():
     )
     assert "tests/structured tests/structured_factor_strategy" in workflow
     assert "tests/openevolve/test_validation_cost_sql.py" in workflow
-    assert "assert len(cases) == 6076" in workflow
+    assert "assert len(cases) == 6077" in workflow
     assert (
         "test_stopped_structured_controller_requires_exact_completion_when_present"
         in workflow
