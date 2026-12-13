@@ -18,6 +18,7 @@ ROOT_CHECK = "ck_workflow_creation_payloads"
 ROOT_READER = "mineagent_workflow_consistent"
 RUN_CHECK = "ck_research_run_legacy_config"
 OE_GRAPH = "mineagent_oes_graph_check"
+OE_EPOCH = "mineagent_oes_epoch_check"
 OE_SPEC = "mineagent_oes_spec_check"
 OE_ATTACHMENT = "mineagent_oe_workflow_attachment"
 TEMPLATE_SHA = (
@@ -112,6 +113,36 @@ def rd_reader(name):
     return sql
 
 
+def controller_manifest_sha():
+    # The controller signs its installed Config, whose floating-point tokens
+    # must survive unchanged. Splice only the typed fields set by the host.
+    source = TARGET.parents[2] / "app" / "oe_structured_config_manifest.py"
+    (captured,) = (
+        ast.literal_eval(n.value)
+        for n in ast.parse(source.read_text()).body
+        if isinstance(n, ast.Assign) and n.targets[0].id == "_CAPTURED"
+    )
+    if hashlib.sha256(captured).hexdigest() != (
+        "0d3581eba3f3571ea66136e66f6b15ba60bbe3a24e3dd1cbe455690f409c7c8c"
+    ):
+        raise ValueError("Controller Config template changed")
+    marker = "$manifest$"
+    raw = marker + captured.decode("ascii") + marker
+    for key, default, path, count in (
+        ("max_iterations", "1", "search,maximum_mutation_slots", 1),
+        ("max_tokens", "4096", "model_binding,max_output_tokens", 3),
+        ("name", '"chosen-model"', "model_binding,model", 2),
+    ):
+        field = f'"{key}":'
+        if raw.count(field + default) != count:
+            raise ValueError("Controller Config field differs: " + key)
+        raw = raw.replace(
+            field + default,
+            field + marker + f"||(s.config#>'{{{path}}}')::text||" + marker,
+        )
+    return f"encode(sha256(convert_to({raw},'UTF8')),'hex')"
+
+
 def oe_readers():
     # The graph checks its declaration first, then visits every epoch,
     # candidate, execution and outcome. Nested spec checks still require
@@ -138,7 +169,12 @@ def oe_readers():
         "mineagent_execution_metadata_sha(p->'structured_template')",
         TEMPLATE_SHA,
     )
-    return {OE_SPEC: spec, OE_GRAPH: graph, OE_ATTACHMENT: binding}
+    epoch = oe.base.replace_once(
+        oe.candidate(OE_EPOCH),
+        "j->>'config_sha256' IS DISTINCT FROM s.config_sha256",
+        "j->>'config_sha256' IS DISTINCT FROM " + controller_manifest_sha(),
+    )
+    return {OE_SPEC: spec, OE_GRAPH: graph, OE_ATTACHMENT: binding, OE_EPOCH: epoch}
 
 
 def preflight(direction):
@@ -239,7 +275,7 @@ def payload(direction):
     if direction == "upgrade":
         readers = oe_readers()
         oe_sql = oe.render_upgrade_sql()
-        for name in (OE_SPEC, OE_ATTACHMENT):
+        for name in (OE_SPEC, OE_ATTACHMENT, OE_EPOCH):
             oe_sql = oe.base.replace_once(oe_sql, oe.candidate(name), readers[name])
         statements = [
             f"ALTER TABLE @SCHEMA@.research_workflows ADD CONSTRAINT {ROOT_CHECK} CHECK ({ROOT_EXPRESSION});",

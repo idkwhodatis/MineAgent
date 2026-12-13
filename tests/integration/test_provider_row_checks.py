@@ -76,6 +76,33 @@ def test_provider_row_checks_round_trip(keyset_engine):
         child = WorkflowStructuredRunConfig.model_validate_json(
             canonical_bytes(oe_workflow())
         )
+        from backend.app.oe_structured_config_manifest import expected_config_manifest
+        from packages.openevolve_structured.candidate import CandidateDocument
+
+        manifest_sha = migration.controller_manifest_sha()
+        assert manifest_sha in readers[migration.OE_EPOCH]
+        seed = canonical_bytes(
+            CandidateDocument(program=child.search.domain.seed_program)
+        )
+        for model, tokens, slots in (
+            ("model-a", 127, 1),
+            ("models/model.b:1", 4096, 2),
+        ):
+            binding = child.model_binding.model_copy(
+                update={"model": model, "max_output_tokens": tokens}
+            )
+            search = child.search.model_copy(update={"maximum_mutation_slots": slots})
+            run = child.model_copy(update={"model_binding": binding, "search": search})
+            expected = digest(expected_config_manifest(search, seed, binding))
+            assert expected != digest(run)
+            assert (
+                connection.exec_driver_sql(
+                    "SELECT " + manifest_sha + " FROM (VALUES (%s::jsonb)) s(config)",
+                    (run.model_dump_json(),),
+                ).scalar_one()
+                == expected
+            )
+
         connection.exec_driver_sql(
             """INSERT INTO oe_run_test
             (purpose,engine,generation,config,dataset_version_id,research_image_digest)
