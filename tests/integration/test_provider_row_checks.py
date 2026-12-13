@@ -26,8 +26,22 @@ def test_provider_row_checks_round_trip(keyset_engine):
         assert {r[0] for r in set(after[0]) - set(before[0])} == set(
             migration.oe.CHANGED
             + migration.rd.CHANGED
-            + (migration.ROOT_READER, migration.OE_GRAPH)
+            + (migration.ROOT_READER, migration.OE_GRAPH, migration.OE_APPLICATION)
         )
+        assert migration.UNCHANGED_METADATA in migration.application_reader()
+        for value, changed in ((1, False), (2, True)):
+            assert (
+                connection.exec_driver_sql(
+                    "SELECT "
+                    + migration.UNCHANGED_METADATA
+                    + " FROM (VALUES (jsonb_build_object('metadata', "
+                    "jsonb_build_object('last_iteration',1,'island',%s::int)),"
+                    """'{"metadata":{"last_iteration":0,"island":1}}'::jsonb)) """
+                    "states(after_state,before_state)",
+                    (value,),
+                ).scalar_one()
+                is changed
+            )
         readers = migration.oe_readers()
         assert "Workflow declaration attachment missing" in readers[migration.OE_SPEC]
         traversal = "mineagent_oe_workflow_attachment(q.id)"

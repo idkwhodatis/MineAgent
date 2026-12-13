@@ -19,6 +19,11 @@ ROOT_READER = "mineagent_workflow_consistent"
 RUN_CHECK = "ck_research_run_legacy_config"
 OE_GRAPH = "mineagent_oes_graph_check"
 OE_EPOCH = "mineagent_oes_epoch_check"
+OE_APPLICATION = "mineagent_oes_application_check"
+UNCHANGED_METADATA = (
+    "(after_state->'metadata')-'last_iteration' IS DISTINCT FROM "
+    "(before_state->'metadata')-'last_iteration'"
+)
 OE_SPEC = "mineagent_oes_spec_check"
 OE_ATTACHMENT = "mineagent_oe_workflow_attachment"
 TEMPLATE_SHA = (
@@ -50,6 +55,10 @@ def workflow_functions():
             ("mineagent_analysis_raw_json", "mineagent_analysis_raw_commitment"),
         ),
         (
+            rd.prior.literal("028_oe_structured_search.py"),
+            (OE_APPLICATION,),
+        ),
+        (
             rd.prior.literal("029_research_workflow.py"),
             ("mineagent_workflow_raw", "mineagent_workflow_before"),
         ),
@@ -70,6 +79,17 @@ def workflow_functions():
             start = sql.index(marker)
             functions[name] = sql[start : sql.index("$$;", start) + 3]
     return functions
+
+
+def application_reader():
+    # '-' binds more tightly than '->'. Group both JSON lookups before
+    # removing the one permitted bookkeeping change on rejection or error.
+    return oe.base.replace_once(
+        workflow_functions()[OE_APPLICATION],
+        "after_state->'metadata'-'last_iteration' IS DISTINCT FROM "
+        "before_state->'metadata'-'last_iteration'",
+        UNCHANGED_METADATA,
+    )
 
 
 def root_reader():
@@ -184,6 +204,7 @@ def preflight(direction):
     functions = workflow_functions()
     if direction == "downgrade":
         functions[ROOT_READER] = root_reader()
+        functions[OE_APPLICATION] = application_reader()
     sql += "\nDO $root$ BEGIN\n" + "\n".join(
         oe.base.function_assertion(body) for body in functions.values()
     )
@@ -283,12 +304,14 @@ def payload(direction):
             f"ALTER TABLE @SCHEMA@.research_runs ADD CONSTRAINT {RD_CHECK} CHECK ({RD_EXPRESSION});",
             oe_sql,
             readers[OE_GRAPH],
+            application_reader(),
             *(rd_reader(n) for n in rd.CHANGED),
         ]
     else:
         statements = [
             *(rd.original(n) for n in rd.CHANGED),
             oe.original(OE_GRAPH),
+            workflow_functions()[OE_APPLICATION],
             workflow_functions()[ROOT_READER],
             f"ALTER TABLE @SCHEMA@.research_workflows DROP CONSTRAINT {ROOT_CHECK};",
             oe.render_downgrade_sql(),

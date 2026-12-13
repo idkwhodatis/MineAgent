@@ -313,6 +313,11 @@ PINS_032G = {
 }
 PINS_032H = {
     **PINS_032G,
+    "mineagent_oes_application_check": (
+        "efff2bf1d248df38545572b3855752a5de8ff688f792bc0cbe826e09e181446c",
+        "v",
+        "catalog",
+    ),
     "mineagent_oes_graph_check": (
         "d0fae9dc4085726557c0f1145d1a3a2515a01a1a60bf535715c3626ee7dd9873",
         "v",
