@@ -143,7 +143,7 @@ export function NormalOENoteRestoration({
           )
         : null;
   return (
-    <Panel title="Restored exact normal OE note observation">
+    <Panel title="Restored exact normal OE note observation" namedRegion>
       <p>
         Server rechecked existing release and original bytes. Selected execution{" "}
         {result.execution.execution_id};{" "}

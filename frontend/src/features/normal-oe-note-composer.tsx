@@ -190,7 +190,7 @@ export function NormalOENoteComposer({
     );
   const link = saved && safeNormalOENoteHref(saved.restore_href);
   return (
-    <Panel title="Pin a normal structured OE observation">
+    <Panel title="Pin a normal structured OE observation" namedRegion>
       <p>
         Human notes are not model approval or causal proof. Capture rechecks
         existing disclosure and original bytes; it never releases results.
@@ -198,6 +198,7 @@ export function NormalOENoteComposer({
       <label>
         Normal OE note observation
         <select
+          aria-label="Normal OE note observation"
           value={selection}
           disabled={busy || !!draft?.key || invalid}
           onChange={(event) => setSelection(event.target.value)}

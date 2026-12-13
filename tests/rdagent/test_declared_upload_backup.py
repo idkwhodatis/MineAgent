@@ -102,9 +102,32 @@ def retained_sources(sources):
     return snapshot, blobs, read
 
 
-def test_exact_retained_basket_and_original_bytes(retained):
-    snapshot, _, read = retained
+def test_exact_retained_basket_and_original_bytes(retained, tmp_path):
+    import hashlib
+    import time
+
+    from backend.app.operations_backup import BackupLimits, _validate_references
+    from backend.app.operations_retention import _protected, _snapshot_manifest_keys
+    from tests.operations.test_upload030_cold_dispatch_matrix import composed_snapshot
+
+    snapshot, blobs, read = retained
     validate_snapshot(snapshot, CAP, read, 100)
+    value = composed_snapshot("030_declared_upload_basket")
+    value.update(snapshot)
+    files = {}
+    for key, raw in blobs.items():
+        path = tmp_path / key
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(raw)
+        files[key] = {
+            "path": key,
+            "size_bytes": len(raw),
+            "sha256": hashlib.sha256(raw).hexdigest(),
+        }
+    keys = _snapshot_manifest_keys(value, BackupLimits())
+    assert keys == set(blobs)
+    _protected(value, files, {key: blobs[key] for key in keys}, time.monotonic() + 10)
+    _validate_references(tmp_path, list(files.values()), value, BackupLimits())
 
 
 @pytest.mark.parametrize(

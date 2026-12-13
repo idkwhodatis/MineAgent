@@ -711,11 +711,9 @@ test("actual workflow normal notes retain exact released rows and restore bounda
     }),
   ).toBeVisible();
   expect(calls).toEqual([]);
-  const restored = page.locator("section.panel").filter({
-    has: page.getByRole("heading", {
-      name: "Restored exact normal OE note observation",
-      exact: true,
-    }),
+  const restored = page.getByRole("region", {
+    name: "Restored exact normal OE note observation",
+    exact: true,
   });
   for (const expected of input.revisions) {
     const response = await request.get(api(expected.path), { headers });
@@ -731,6 +729,13 @@ test("actual workflow normal notes retain exact released rows and restore bounda
     await page.goto(href(expected.restore_href));
     await expect(restored).toBeVisible();
     await expect(restored).toContainText(input.execution_id);
+    // Finish the selected result's protected read before opening the next revision.
+    await expect(
+      page.getByRole("region", {
+        name: "Pin a normal structured OE observation",
+        exact: true,
+      }),
+    ).toBeVisible();
     const query = new URL(expected.restore_href, "https://notes.invalid")
       .searchParams;
     if (query.get("kind") === "normal_oe_decision") {
@@ -822,11 +827,9 @@ test("actual workflow normal notes retain exact released rows and restore bounda
     expect(result.execution.fills.length).toBeGreaterThan(0);
     const fill = result.execution.fills[0];
     await page.goto(href(`${base}?execution_id=${input.execution_id}`));
-    const composer = page.locator("section.panel").filter({
-      has: page.getByRole("heading", {
-        name: "Pin a normal structured OE observation",
-        exact: true,
-      }),
+    const composer = page.getByRole("region", {
+      name: "Pin a normal structured OE observation",
+      exact: true,
     });
     await expect(composer).toBeVisible();
     await composer

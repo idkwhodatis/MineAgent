@@ -573,3 +573,40 @@ def test_declared_source_inventory_retains_actual_original_files(
                     == raw
                 )
             physical.recheck()
+
+
+@pytest.mark.parametrize("declared", [False, True])
+def test_fixed_source_keys_leave_declared_files_to_the_basket_manifest(declared):
+    from backend.app import oe_structured_backup as cold
+    from packages.factors.contracts import canonical_bytes, digest
+    from packages.structured_factor_strategy.market import ARTIFACTS
+    from tests.openevolve.test_structured_persisted_identity import graph
+
+    _, run, spec, *_ = graph()
+    config = spec.config
+    fixed = config["fixed_inputs"]
+    if declared:
+        fixed.update(
+            schema_version="mineagent.oe-structured-retained-inputs.v2",
+            market_qualification="user_declaration_unverified",
+        )
+        config["search"]["execution_binding_sha256"] = digest(fixed)
+    tables = {name: [] for name in cold.FIELDS}
+    row = {
+        key: getattr(spec, key) for key in cold.FIELDS["oe_structured_specs"].split()
+    }
+    row.update(
+        run_id=str(run.id),
+        owner_id=str(run.owner_id),
+        config_canonical=canonical_bytes(config).decode(),
+        config_sha256=digest(config),
+    )
+    tables["oe_structured_specs"].append(row)
+    closure = {
+        "schema_version": cold.SCHEMA_V2,
+        "tables": tables,
+        "external_bindings": {"runs": []},
+    }
+    prefix = f"datasets/{run.owner_id}/{run.dataset_version_id}/"
+    names = {"manifest.json"} if declared else {"manifest.json", *ARTIFACTS}
+    assert cold.manifest_keys(closure) == {prefix + name for name in names}

@@ -1112,7 +1112,10 @@ def _validate_references(
 
     try:
         validate_upload_snapshot(
-            snapshot, capabilities, read_rd_bytes, limits.max_files
+            snapshot,
+            capabilities,
+            lambda key, maximum: read_rd_bytes(key, by_key[key]["sha256"], maximum),
+            limits.max_files,
         )
     except (ValueError, TypeError, KeyError, AttributeError):
         raise BackupError("Declared upload lineage failed verification") from None
