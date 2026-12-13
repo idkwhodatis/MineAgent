@@ -313,6 +313,11 @@ PINS_032G = {
 }
 PINS_032H = {
     **PINS_032G,
+    "mineagent_workflow_consistent": (
+        "c394b58736783d446efec87ca671f6d3dc07777f05496f805e28f6460637bfa5",
+        "v",
+        "schema",
+    ),
     "mineagent_oes_spec_check": (
         "d359daf2e153f640857b7ee62c314980688b06d9c235681f26b5bcc1c40cc2b6",
         "v",

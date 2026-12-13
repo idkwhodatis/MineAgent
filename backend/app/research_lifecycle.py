@@ -272,6 +272,28 @@ def finish_oe_structured_transaction(session, fence, epoch_id, settings):
 
 
 @contextmanager
+def _local_rd_admission(factory, fence):
+    """Keep a queued RD heartbeat out of its own fenced transaction.
+
+    Wait before acquiring any DB resource. External contenders still get
+    exactly one NOWAIT attempt, and no handler or commit is ever replayed.
+    """
+    binding = getattr(factory, "_rd_lease_admission", None)
+    if binding is None:
+        yield
+        return
+    expected, lock = binding
+    if fence != expected:
+        raise _neutral_error("attempt_fenced")
+    if not lock.acquire(timeout=2):
+        raise _neutral_error("neutral_busy")
+    try:
+        yield
+    finally:
+        lock.release()
+
+
+@contextmanager
 def _neutral_transaction_once(factory, fence: AttemptFence, *, resource_scope="none"):
     """Own one short fenced transaction, never a transport/container lifetime.
 
@@ -296,7 +318,7 @@ def _neutral_transaction_once(factory, fence: AttemptFence, *, resource_scope="n
     # session on rejection would silently roll back unrelated pending work.
     if not isinstance(factory, sessionmaker):
         raise _neutral_error("neutral_factory_required")
-    with factory() as session:
+    with _local_rd_admission(factory, fence), factory() as session:
         if session.in_transaction():
             raise _neutral_error("neutral_transaction_nested")
         with session.begin() as transaction:

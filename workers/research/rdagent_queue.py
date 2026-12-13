@@ -229,6 +229,10 @@ def execute(run_id, generation, *, settings):
                 fence.lease_token,
                 worker_id,
             )
+            # This factory is private to this one queue invocation. A lease
+            # heartbeat updates the same attempt and takes the workflow owner
+            # lock at commit. Serialize it with our own short DB transactions.
+            factory._rd_lease_admission = (fence, lease.lock)
             lease.start()
             try:
                 return execute_configured_controller(factory, fence, settings)

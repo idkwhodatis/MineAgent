@@ -24,12 +24,23 @@ def test_provider_row_checks_round_trip(keyset_engine):
         after = catalog(connection)
         assert before[2:] == after[2:]
         assert {r[0] for r in set(after[0]) - set(before[0])} == set(
-            migration.oe.CHANGED + migration.rd.CHANGED
+            migration.oe.CHANGED + migration.rd.CHANGED + (migration.ROOT_READER,)
         )
         assert not set(before[1]) - set(after[1])
         added = set(after[1]) - set(before[1])
-        assert len(added) == 15
+        assert len(added) == 16
         assert all(validated and not deferred for _, _, _, validated, deferred in added)
+        connection.exec_driver_sql(
+            "CREATE TEMP TABLE workflow_root_test (plan_canonical text, plan_sha256 text, "
+            "creation_canonical text, creation_sha256 text, CHECK ("
+            + migration.ROOT_EXPRESSION.replace("@SCHEMA@.", "")
+            + ")) ON COMMIT DROP"
+        )
+        with pytest.raises(DBAPIError) as malformed, connection.begin_nested():
+            connection.exec_driver_sql(
+                "INSERT INTO workflow_root_test VALUES ('{}', NULL, '{}', NULL)"
+            )
+        assert malformed.value.orig.sqlstate == "23514"
 
         # A malformed workflow run cannot pass the very same CHECK expression
         # used on the full table, even when the expected digest is NULL.

@@ -19,6 +19,7 @@ on:
       - "tests/integration/test_structured_raw_cost.py"
       - "tests/integration/test_schema_reference_cost.py"
       - "tests/integration/test_shared_validation_cost_migration.py"
+      - "tests/integration/test_provider_row_checks.py"
       - "tests/integration/test_oe_outbox_guard.py"
       - "tests/structured/test_raw_cost_sql.py"
       - "script/generate_shared_validation_cost_migration.py"
@@ -394,6 +395,7 @@ jobs:
             tests/integration/test_structured_raw_cost.py \
             tests/integration/test_schema_reference_cost.py \
             tests/integration/test_shared_validation_cost_migration.py \
+            tests/integration/test_provider_row_checks.py \
             tests/integration/test_oe_outbox_guard.py \
             -k 'not nonconstant_server_loop_probe and not text_loop_probe and not opt_in' -q \
             --junitxml=var/numeric-private/validation-semantics.xml
@@ -404,7 +406,8 @@ jobs:
           source=Path('var/numeric-private/validation-semantics.xml')
           summarize(source,Path('var/numeric-proof/validation-semantics-outcomes.xml'))
           cases=list(ET.parse(source).getroot().iter('testcase'))
-          assert len(cases)==38
+          assert len(cases)==39
+          assert 'test_provider_row_checks_round_trip' in {case.get('name') for case in cases}
           assert not any(case.find(tag) is not None for case in cases for tag in ('failure','error','skipped'))
           PYVALIDATION
       # Three genuine children across both cases: twelve fixed numeric/controller/

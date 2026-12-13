@@ -27,7 +27,9 @@ def test_configured_analysis_gate_is_distinct_exact_and_bounded():
         "-k 'not nonconstant_server_loop_probe and not text_loop_probe and not opt_in'"
         in text
     )
-    assert "assert len(cases)==38" in text
+    assert "assert len(cases)==39" in text
+    assert "tests/integration/test_provider_row_checks.py" in text
+    assert "test_provider_row_checks_round_trip" in text
     assert "tests/integration/test_rdagent_workflow_cost.py" in text
     assert "tests/integration/test_structured_raw_cost.py" in text
     assert "tests/integration/test_schema_reference_cost.py" in text

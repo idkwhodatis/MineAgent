@@ -216,7 +216,7 @@ def actual_environment(engine, settings, monkeypatch):
             }
         )
         dataset, _, policy = persist_configured_dataset(
-            factory, account.user.id, configured
+            factory, account.user.id, configured, structured=True
         )
         with TestClient(create_app(settings=configured, engine=engine)) as client:
             yield NS(
