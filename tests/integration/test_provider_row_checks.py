@@ -57,8 +57,8 @@ def test_provider_row_checks_round_trip(keyset_engine):
             ("research_runs", migration.RUN_CHECK)
         ]
         added = set(after[1]) - set(before[1])
-        assert len(added) == 20
-        for table in ("commands", "revisions", "stages"):
+        assert len(added) == 22
+        for table in ("commands", "revisions", "stages", "checkpoints"):
             assert any(
                 r[:2] == (f"research_workflow_{table}", f"ck_workflow_{table}_payload")
                 for r in added
@@ -171,13 +171,14 @@ def test_provider_row_checks_round_trip(keyset_engine):
         assert all(validated and not deferred for _, _, _, validated, deferred in added)
         connection.exec_driver_sql(
             "CREATE TEMP TABLE workflow_root_test (plan_canonical text, plan_sha256 text, "
-            "creation_canonical text, creation_sha256 text, creation_result_canonical text, CHECK ("
+            "creation_canonical text, creation_sha256 text, creation_result_canonical text, "
+            "budget_canonical text, budget_sha256 text, CHECK ("
             + migration.ROOT_EXPRESSION.replace("@SCHEMA@.", "")
             + ")) ON COMMIT DROP"
         )
         with pytest.raises(DBAPIError) as malformed, connection.begin_nested():
             connection.exec_driver_sql(
-                "INSERT INTO workflow_root_test VALUES ('{}', NULL, '{}', NULL, '{}')"
+                "INSERT INTO workflow_root_test VALUES ('{}', NULL, '{}', NULL, '{}', '{}', NULL)"
             )
         assert malformed.value.orig.sqlstate == "23514"
         for table, expression in migration.WORKFLOW_CHECKS.items():
@@ -215,5 +216,34 @@ def test_provider_row_checks_round_trip(keyset_engine):
                 '{"schema_version":"mineagent.factor-research.v3"}',NULL)"""
             )
         assert failure.value.orig.sqlstate == "23514"
+        from packages.rdagent_provider.codec import parse_request, request_sha256
+        from tests.integration.test_row_validation_invariants import row_corpus
+
+        connection.exec_driver_sql(
+            "CREATE TEMP TABLE provider_operation_test (protocol text, request jsonb, "
+            "request_sha256 text, CHECK ("
+            + migration.REQUEST_EXPRESSION.replace("@SCHEMA@.", "")
+            + ")) ON COMMIT DROP"
+        )
+        for request in row_corpus()[1]:
+            protocol = request["schema_version"]
+            connection.exec_driver_sql(
+                "INSERT INTO provider_operation_test VALUES (%s,%s::jsonb,%s)",
+                (
+                    protocol,
+                    canonical_bytes(request).decode(),
+                    request_sha256(protocol, parse_request(protocol, request)),
+                ),
+            )
+        for assignment in (
+            "request_sha256=NULL",
+            "request_sha256=repeat('1',64)",
+            "request=request-'model'",
+        ):
+            with pytest.raises(DBAPIError) as bad_operation, connection.begin_nested():
+                connection.exec_driver_sql(
+                    f"UPDATE provider_operation_test SET {assignment}"
+                )
+            assert bad_operation.value.orig.sqlstate == "23514"
         command.downgrade(config, migration.rd.PREDECESSOR)
         assert catalog(connection) == before

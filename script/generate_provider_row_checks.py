@@ -14,6 +14,13 @@ TARGET = (
     / (REVISION + ".py")
 )
 RD_CHECK = "ck_rd_workflow_run_config"
+REQUEST_CHECK = "ck_rd_provider_request_bytes"
+REQUEST_EXPRESSION = """CASE WHEN protocol IN ('mineagent.rdagent-provider-chat.v1','mineagent.rdagent-provider-embedding.v1')
+ THEN (@SCHEMA@.mineagent_rd_provider_payload(request->>'kind',request)
+ AND octet_length(@SCHEMA@.mineagent_rd_canonical_json(request,false))<=262144
+ AND octet_length(@SCHEMA@.mineagent_rd_canonical_json(request,true))<=262144
+ AND request_sha256=encode(sha256(convert_to(@SCHEMA@.mineagent_rd_canonical_json(request,false),'UTF8')),'hex')) IS TRUE
+ ELSE true END"""
 ROOT_CHECK = "ck_workflow_creation_payloads"
 ROOT_READER = "mineagent_workflow_consistent"
 RUN_CHECK = "ck_research_run_legacy_config"
@@ -33,6 +40,7 @@ TEMPLATE_SHA = (
     "'UTF8')),'hex')"
 )
 ROOT_EXPRESSION = """@SCHEMA@.mineagent_workflow_raw(plan_canonical,plan_sha256,'plan') IS TRUE
+ AND @SCHEMA@.mineagent_analysis_raw_commitment(budget_canonical,plan_canonical::jsonb->'budget_ceiling',budget_sha256,8192) IS TRUE
  AND @SCHEMA@.mineagent_workflow_raw(creation_canonical,creation_sha256,'create') IS TRUE
  AND @SCHEMA@.mineagent_rd_canonical_json(creation_result_canonical::jsonb,true) IS NOT DISTINCT FROM creation_result_canonical
  AND @SCHEMA@.mineagent_workflow_payload('created',creation_result_canonical::jsonb) IS TRUE
@@ -43,12 +51,17 @@ COMMAND_KIND = """CASE command_canonical::jsonb->>'schema_version'
  WHEN 'mineagent.workflow-rd-claim.v1' THEN 'claim'
  WHEN 'mineagent.workflow-oe-claim.v1' THEN 'oe_claim' END"""
 WORKFLOW_CHECKS = {
-    "revisions": "@SCHEMA@.mineagent_workflow_raw(inputs_canonical,inputs_sha256,'inputs') IS TRUE",
+    "revisions": """@SCHEMA@.mineagent_workflow_raw(inputs_canonical,inputs_sha256,'inputs') IS TRUE
+ AND @SCHEMA@.mineagent_analysis_raw_commitment(inputs_canonical,inputs_canonical::jsonb,inputs_sha256,32768) IS TRUE""",
+    "checkpoints": """@SCHEMA@.mineagent_analysis_raw_commitment(terminal_canonical,terminal_canonical::jsonb,terminal_sha256,1048576) IS TRUE""",
     "stages": """@SCHEMA@.mineagent_workflow_raw(definition_canonical,definition_sha256,CASE kind
  WHEN 'external_normalization' THEN 'external_stage'
  WHEN 'experiment_feedback_projection' THEN 'feedback_stage'
  WHEN 'rd_factor_generation' THEN 'rd_stage'
- WHEN 'structured_factor_execution' THEN 'oe_stage' END) IS TRUE""",
+ WHEN 'structured_factor_execution' THEN 'oe_stage' END) IS TRUE
+ AND (kind<>'rd_factor_generation' OR (
+ @SCHEMA@.mineagent_analysis_raw_commitment(definition_canonical,definition_canonical::jsonb,definition_sha256,32768) IS TRUE
+ AND @SCHEMA@.mineagent_analysis_raw_commitment(allocation_canonical,allocation_canonical::jsonb,allocation_sha256,8192) IS TRUE))""",
     "commands": f"""@SCHEMA@.mineagent_workflow_raw(command_canonical,command_sha256,{COMMAND_KIND}) IS TRUE
  AND @SCHEMA@.mineagent_workflow_payload(CASE {COMMAND_KIND}
  WHEN 'claim' THEN 'claim_receipt' WHEN 'oe_claim' THEN 'oe_claim_receipt'
@@ -176,16 +189,63 @@ RD_EXPRESSION = oe.base.replace_once(
 def rd_reader(name):
     sql = rd.candidate(name)
     if name == "mineagent_rd_provider_graph":
-        # ASCII escaping changes only U+007F and above. Keep both original
-        # size checks and fall back to the second encoding for Unicode.
-        sql = oe.base.replace_once(
-            sql,
-            "request_ascii:=mineagent_rd_canonical_json(op.request,true);",
-            """request_ascii:=CASE WHEN octet_length(request_utf8)=char_length(request_utf8)
-     AND position(chr(127) in request_utf8)=0 THEN request_utf8
-     ELSE mineagent_rd_canonical_json(op.request,true) END;""",
-        )
+        # Both wire encodings and the UTF-8 digest are properties of op alone.
+        # Retain all comparisons against the live run and its fixed byte limit.
+        for before, after in (
+            ("request_digest text; request_utf8 text; request_ascii text; ", ""),
+            ("request_digest:=NULL; ", ""),
+            (
+                (
+                    "   IF binding_valid IS TRUE\n   AND mineagent_rd_provider_payload(op.request->>'kind',op.request) IS TRUE THEN\n"
+                    "    request_utf8:=mineagent_rd_canonical_json(op.request,false);\n"
+                    "    request_ascii:=mineagent_rd_canonical_json(op.request,true);"
+                ),
+                "   IF binding_valid IS TRUE THEN",
+            ),
+            (
+                "      AND octet_length(request_utf8)<=262144\n      AND octet_length(request_ascii)<=(binding->>'max_request_bytes')::bigint",
+                "      AND (binding->>'max_request_bytes')::bigint=262144",
+            ),
+            (
+                "    IF request_valid IS TRUE THEN\n     request_digest:=encode(sha256(convert_to(request_utf8,'UTF8')),'hex');\n    END IF;\n",
+                "",
+            ),
+            (
+                "request_valid:=false; request_digest:=NULL;\n",
+                "request_valid:=false;\n",
+            ),
+            ("  OR op.request_sha256 IS DISTINCT FROM request_digest\n", ""),
+        ):
+            sql = oe.base.replace_once(sql, before, after)
     if name == "mineagent_rd_workflow_submission_check":
+        # The CHECKs validate the original bytes, including hashes and bounds.
+        # Keep cross-row allocation equality and the narrower predecessor limit.
+        for before, after in (
+            (
+                " OR mineagent_analysis_raw_commitment(rev.inputs_canonical,sel,rev.inputs_sha256,32768) IS NOT TRUE\n",
+                "",
+            ),
+            (
+                " OR mineagent_analysis_raw_commitment(st.definition_canonical,def,st.definition_sha256,32768) IS NOT TRUE\n",
+                "",
+            ),
+            (
+                " OR mineagent_analysis_raw_commitment(st.allocation_canonical,cfg->'budget',st.allocation_sha256,8192) IS NOT TRUE",
+                " OR st.allocation_canonical::jsonb IS DISTINCT FROM cfg->'budget'",
+            ),
+            (
+                " OR mineagent_analysis_raw_commitment(root.budget_canonical,plan->'budget_ceiling',root.budget_sha256,8192) IS NOT TRUE\n",
+                "",
+            ),
+            *(
+                (
+                    f"mineagent_analysis_raw_commitment({row}.terminal_canonical,{row}.terminal_canonical::jsonb,{row}.terminal_sha256,65536) IS NOT TRUE",
+                    f"octet_length({row}.terminal_canonical)>65536",
+                )
+                for row in ("fc", "rc")
+            ),
+        ):
+            sql = oe.base.replace_once(sql, before, after)
         # These are fixed, literal ASCII field names of the constructed request.
         sql = oe.base.replace_once(
             sql,
@@ -387,6 +447,7 @@ def payload(direction):
             ),
             root_reader(),
             f"ALTER TABLE @SCHEMA@.research_runs ADD CONSTRAINT {RD_CHECK} CHECK ({RD_EXPRESSION});",
+            f"ALTER TABLE @SCHEMA@.research_model_operations ADD CONSTRAINT {REQUEST_CHECK} CHECK ({REQUEST_EXPRESSION});",
             oe_sql,
             readers[OE_GRAPH],
             application_reader(),
@@ -407,6 +468,7 @@ def payload(direction):
             ),
             f"ALTER TABLE @SCHEMA@.research_workflows DROP CONSTRAINT {ROOT_CHECK};",
             oe.render_downgrade_sql(),
+            f"ALTER TABLE @SCHEMA@.research_model_operations DROP CONSTRAINT {REQUEST_CHECK};",
             f"ALTER TABLE @SCHEMA@.research_runs DROP CONSTRAINT {RD_CHECK};",
         ]
     return "\n".join([workflow_admission(direction), *statements])
