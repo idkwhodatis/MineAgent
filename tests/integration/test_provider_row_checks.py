@@ -12,6 +12,10 @@ pytestmark = pytest.mark.postgres
 
 
 def test_provider_row_checks_round_trip(keyset_engine):
+    from tests.rdagent.test_rdagent_workflow_child_contracts import (
+        config as workflow_config,
+    )
+
     assert migration.TARGET.read_text() == migration.document()
     with keyset_engine.begin() as connection:
         config = configuration(connection)
@@ -34,6 +38,16 @@ def test_provider_row_checks_round_trip(keyset_engine):
             "CREATE TEMP TABLE provider_run_test (purpose text, engine text, "
             f"config jsonb, request_sha256 text, CHECK ({expression})) ON COMMIT DROP"
         )
+        workflow = workflow_config()
+        connection.exec_driver_sql(
+            "INSERT INTO provider_run_test VALUES ('factor_research','rdagent',%s::jsonb,%s)",
+            (workflow.model_dump_json(), workflow.sha256),
+        )
+        with pytest.raises(DBAPIError) as drift, connection.begin_nested():
+            connection.exec_driver_sql(
+                "UPDATE provider_run_test SET request_sha256=repeat('0',64)"
+            )
+        assert drift.value.orig.sqlstate == "23514"
         with pytest.raises(DBAPIError) as failure, connection.begin_nested():
             connection.exec_driver_sql(
                 """INSERT INTO provider_run_test VALUES ('factor_research','rdagent',

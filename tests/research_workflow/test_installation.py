@@ -67,6 +67,8 @@ def test_literal_exact_verified_renderer_and_single_successor():
 
     scripts = ScriptDirectory.from_config(Config("backend/alembic.ini"))
     maintenance = scripts.get_revision(REQUIRED_SCHEMA_REVISION)
+    assert maintenance.down_revision == "032g_schema_keyset_cost"
+    maintenance = scripts.get_revision(maintenance.down_revision)
     assert maintenance.down_revision == "032f_shared_validation_cost"
     maintenance = scripts.get_revision(maintenance.down_revision)
     assert maintenance.down_revision == "032e_rd_workflow_cost"
