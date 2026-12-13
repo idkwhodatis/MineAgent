@@ -6,6 +6,7 @@ verification under the existing storage guard.
 """
 
 from sqlalchemy import select
+from sqlalchemy.orm import load_only
 
 from backend.app.oe_structured_models import OEStructuredSubmission
 from backend.app.oe_workflow_models import OEWorkflowSubmission
@@ -31,6 +32,27 @@ def require_attachment(session, run, spec, config):
             ResearchWorkflowStage,
             ResearchWorkflowRevision,
             OEStructuredSubmission,
+        )
+        .options(
+            load_only(
+                ResearchWorkflowStage.owner_id,
+                ResearchWorkflowStage.workflow_id,
+                ResearchWorkflowStage.child_run_id,
+                ResearchWorkflowStage.input_revision_id,
+                ResearchWorkflowStage.definition_sha256,
+                ResearchWorkflowStage.kind,
+            ),
+            load_only(
+                ResearchWorkflowRevision.owner_id,
+                ResearchWorkflowRevision.workflow_id,
+                ResearchWorkflowRevision.inputs_sha256,
+            ),
+            load_only(
+                OEStructuredSubmission.owner_id,
+                OEStructuredSubmission.run_id,
+                OEStructuredSubmission.origin,
+                OEStructuredSubmission.request_sha256,
+            ),
         )
         .select_from(OEWorkflowSubmission)
         .outerjoin(

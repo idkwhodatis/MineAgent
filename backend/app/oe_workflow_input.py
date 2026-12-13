@@ -15,7 +15,7 @@ from backend.app.execution_snapshot_models import ExecutionSnapshotPublication
 from backend.app.experiment_services import record_exposure
 from backend.app.factor_native_io import require_native_storage_guard
 from backend.app.models import DataUsageExposure
-from backend.app.oe_structured_preflight_data import _resolve_retained_data, fail
+from backend.app.oe_structured_preflight_data import _assemble_retained_data, fail
 from backend.app.oe_workflow_source import (
     WorkflowSourceReference,
     require_workflow_source,
@@ -109,7 +109,8 @@ def retained_workflow_submission_data(session, owner_id, request, settings):
             },
         )
         if (
-            context.release_exposure_id != receipt.id
+            publication.run_id != run.id
+            or context.release_exposure_id != receipt.id
             or context.release_provenance_sha256 != digest(receipt.provenance)
             or role != "factor"
             or receipt.id != existing.id
@@ -122,15 +123,17 @@ def retained_workflow_submission_data(session, owner_id, request, settings):
             != (owner_id, run.id, run.experiment_id, run.split_version_id)
         ):
             fail()
-        yield _resolve_retained_data(
+        # The checkpoint and release above bind this exact owned publication.
+        # Do not replay the RD controller, model receipts and analysis a second
+        # time inside this same guarded read. Each SDK boundary re-enters here.
+        yield _assemble_retained_data(
             session,
             owner_id,
             request,
             settings,
             historical,
             (receipt.id,),
-            run.id,
-            workflow_predecessor=reference,
+            publication,
         )
 
     require_native_storage_guard(settings.storage_root)

@@ -39,7 +39,14 @@ def execution_manifest_keys(snapshot, capabilities):
 
 
 def validate_execution_snapshot(
-    snapshot, capabilities, check, read_json, maximum_rows, *, inventory
+    snapshot,
+    capabilities,
+    check,
+    read_json,
+    maximum_rows,
+    *,
+    inventory,
+    read_bytes=None,
 ):
     schema = getattr(capabilities, "execution_snapshot_schema", None)
     if (schema is not None) != ("execution_closure" in snapshot):
@@ -54,6 +61,7 @@ def validate_execution_snapshot(
         read_json,
         maximum_rows,
         inventory_rows=inventory,
+        read_bytes=read_bytes,
         research_closure=snapshot["research_closure"],
         rd_source_closure=snapshot["rd_source_closure"],
         native_closure=snapshot["native_closure"],

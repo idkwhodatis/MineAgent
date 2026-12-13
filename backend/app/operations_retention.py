@@ -562,6 +562,9 @@ def _protected(snapshot, files, manifests, deadline):
             raise ValueError("RD retention bytes differ")
         return raw
 
+    def read_retained(key, maximum):
+        return read_rd_bytes(key, files[key]["sha256"], maximum)
+
     from backend.app.openevolve_operations import openevolve_closure
 
     try:
@@ -744,6 +747,7 @@ def _protected(snapshot, files, manifests, deadline):
             check,
             lambda key: _json_manifest(manifests[key]),
             100_000,
+            read_bytes=read_retained,
             inventory=list(files.values()),
         )
     except (ValueError, TypeError, KeyError, AttributeError):
@@ -756,7 +760,7 @@ def _protected(snapshot, files, manifests, deadline):
         validate_direct_analysis_snapshot(
             snapshot,
             capabilities,
-            lambda key, maximum: read_rd_bytes(key, files[key]["sha256"], maximum),
+            read_retained,
             100_000,
         )
     except (ValueError, TypeError, KeyError, AttributeError):
@@ -769,7 +773,7 @@ def _protected(snapshot, files, manifests, deadline):
         validate_structured_strategy_snapshot(
             snapshot,
             capabilities,
-            lambda key, maximum: read_rd_bytes(key, files[key]["sha256"], maximum),
+            read_retained,
             100_000,
         )
     except (ValueError, TypeError, KeyError, AttributeError):
@@ -847,7 +851,7 @@ def _protected(snapshot, files, manifests, deadline):
         validate_upload_snapshot(
             snapshot,
             capabilities,
-            lambda key, maximum: read_rd_bytes(key, files[key]["sha256"], maximum),
+            read_retained,
             100_000,
         )
     except (ValueError, TypeError, KeyError, AttributeError):

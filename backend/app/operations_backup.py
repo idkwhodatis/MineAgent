@@ -1106,6 +1106,9 @@ def _validate_references(
             raise BackupError("RD retained evidence changed while read")
         return content
 
+    def read_retained(key, maximum):
+        return read_rd_bytes(key, by_key[key]["sha256"], maximum)
+
     from backend.app.declared_upload_backup import (
         validate_snapshot as validate_upload_snapshot,
     )
@@ -1114,7 +1117,7 @@ def _validate_references(
         validate_upload_snapshot(
             snapshot,
             capabilities,
-            lambda key, maximum: read_rd_bytes(key, by_key[key]["sha256"], maximum),
+            read_retained,
             limits.max_files,
         )
     except (ValueError, TypeError, KeyError, AttributeError):
@@ -1300,6 +1303,7 @@ def _validate_references(
             check,
             lambda path: _read_json(root, path, limits)[0],
             limits.max_files,
+            read_bytes=read_retained,
             inventory=inventory,
         )
     except (ValueError, TypeError, KeyError, AttributeError):
@@ -1312,7 +1316,7 @@ def _validate_references(
         validate_direct_analysis_snapshot(
             snapshot,
             capabilities,
-            lambda key, maximum: read_rd_bytes(key, by_key[key]["sha256"], maximum),
+            read_retained,
             limits.max_files,
         )
     except (ValueError, TypeError, KeyError, AttributeError):
@@ -1325,7 +1329,7 @@ def _validate_references(
         validate_structured_strategy_snapshot(
             snapshot,
             capabilities,
-            lambda key, maximum: read_rd_bytes(key, by_key[key]["sha256"], maximum),
+            read_retained,
             limits.max_files,
         )
     except (ValueError, TypeError, KeyError, AttributeError):
