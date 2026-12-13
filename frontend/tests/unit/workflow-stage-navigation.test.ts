@@ -6,7 +6,10 @@ import {
   workflowStageTargets,
 } from "../../src/features/workflow-stage-navigation";
 import type { WorkflowStageList } from "../../src/workflow-contracts/types.gen";
-import { readWorkflowStages } from "../../src/lib/research-workflows";
+import {
+  createHistoryReader,
+  readWorkflowStages,
+} from "../../src/lib/research-workflows";
 import { factorRequest } from "../../src/lib/factor-api";
 vi.mock("../../src/lib/factor-api", () => ({ factorRequest: vi.fn() }));
 
@@ -27,6 +30,26 @@ const page: WorkflowStageList = {
   ],
 };
 const noop = () => {};
+it("serializes protected history reads and drops cancelled work without blocking later stages", async () => {
+  const read = createHistoryReader();
+  const active = new AbortController();
+  const cancelled = new AbortController();
+  const calls: string[] = [];
+  const first = read(active.signal, async () => {
+    calls.push("detail");
+    await Promise.resolve();
+    calls.push("released");
+    throw new Error("unavailable");
+  });
+  const stale = read(cancelled.signal, async () => calls.push("stale"));
+  const next = read(active.signal, async () => calls.push("current"));
+  cancelled.abort();
+  await expect(first).rejects.toThrow("unavailable");
+  await expect(stale).rejects.toThrow();
+  await expect(next).resolves.toBe(3);
+  expect(calls).toEqual(["detail", "released", "current"]);
+});
+
 function markup(value: WorkflowStageList, pending = false) {
   return renderToStaticMarkup(
     createElement(WorkflowStageNavigation, {

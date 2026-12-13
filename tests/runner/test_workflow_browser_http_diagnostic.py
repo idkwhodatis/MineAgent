@@ -48,11 +48,19 @@ def test_allowlist_and_transparent_messages():
             assert calls[-1] == (scope, receive)
             assert sent[-2:] == messages
             assert sent[-1] is messages[-1]
+        workflow = PATH.replace("engine-runs", "research-workflows")
+        stage = workflow + "/stages/" + PATH.rsplit("/", 1)[1]
+        for path in (workflow, stage):
+            await wrapped(
+                {"type": "http", "method": "GET", "path": path}, receive, send
+            )
         snapshots = wrapped.snapshot()
         assert [entry["route"] for entry in snapshots] == [
             "detail",
             "history",
             "inputs",
+            "research-workflows",
+            "stages",
         ]
         for entry in snapshots:
             assert set(entry) == {"route", "status", "outcome", "duration_ms"}
@@ -66,6 +74,8 @@ def test_allowlist_and_transparent_messages():
             ("http", "GET", PATH + "/secret"),
             ("http", "GET", "/api/v1/auth/login"),
             ("http", "GET", "/api/v1/engine-runs/" + SECRET),
+            ("http", "GET", stage + "/input-derivation"),
+            ("http", "GET", workflow + "/stages/" + SECRET),
         ]:
             await wrapped({"type": kind, "method": method, "path": path}, receive, send)
         assert wrapped.snapshot() == snapshots

@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ErrorState, Loading, Panel } from "@/components/common";
 import {
+  createHistoryReader,
   readWorkflow,
   readWorkflowSelection,
   readWorkflowStage,
@@ -282,10 +283,12 @@ export function WorkflowHistory({
   }
   const [cursors, setCursors] = useState<number[]>([0]);
   const cursor = cursors[cursors.length - 1];
+  const [readHistory] = useState(createHistoryReader);
   const root = useQuery({
     queryKey: ["workflow", ownerId, id],
     enabled,
-    queryFn: ({ signal }) => readWorkflow(id, signal),
+    queryFn: ({ signal }) =>
+      readHistory(signal, () => readWorkflow(id, signal)),
     retry: false,
   });
   const selection = useQuery({
@@ -301,7 +304,8 @@ export function WorkflowHistory({
   const currentStage = useQuery({
     queryKey: ["workflow", ownerId, id, "stage", currentStageId],
     enabled: enabled && Boolean(currentStageId),
-    queryFn: ({ signal }) => readWorkflowStage(id, currentStageId!, signal),
+    queryFn: ({ signal }) =>
+      readHistory(signal, () => readWorkflowStage(id, currentStageId!, signal)),
     retry: false,
   });
   const stages = useQuery({
@@ -313,7 +317,8 @@ export function WorkflowHistory({
   const stage = useQuery({
     queryKey: ["workflow", ownerId, id, "stage", stageId],
     enabled: enabled && Boolean(stageId),
-    queryFn: ({ signal }) => readWorkflowStage(id, stageId!, signal),
+    queryFn: ({ signal }) =>
+      readHistory(signal, () => readWorkflowStage(id, stageId!, signal)),
     retry: false,
   });
   const refreshHistory = () => {
