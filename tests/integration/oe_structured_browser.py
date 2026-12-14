@@ -251,6 +251,44 @@ def _browser(engine, settings, account, other, observation):
     manifest = json.dumps(observation, allow_nan=False)
     assert len(manifest.encode()) <= 65536
     app = create_app(settings=settings, engine=engine)
+    from backend.app.services import DomainError
+
+    # Keep the original response handler. Project only trusted source locations
+    # on failed release requests, without URLs, exception messages or values.
+    release_errors = []
+    original = app.exception_handlers[DomainError]
+
+    @app.exception_handler(DomainError)
+    async def observe_release(request, exc):
+        if (
+            request.method == "POST"
+            and request.url.path.endswith("/release")
+            and len(release_errors) < 4
+        ):
+            frames = []
+            cause = exc
+            for _ in range(4):
+                if cause is None:
+                    break
+                frame = cause.__traceback__
+                while frame and len(frames) < 24:
+                    source = frame.tb_frame.f_globals.get("__name__")
+                    if source in {
+                        "backend.app.oe_structured_result_history",
+                        "backend.app.oe_structured_result_release",
+                        "backend.app.oe_structured_backup",
+                        "backend.app.oe_structured_identity",
+                        "backend.app.research_backup",
+                        "backend.app.research_broker_services",
+                        "backend.app.execution_snapshot_history",
+                        "backend.app.engine_result_release",
+                    }:
+                        frames.append([source, frame.tb_lineno])
+                    frame = frame.tb_next
+                cause = cause.__cause__
+            release_errors.append({"status": exc.status_code, "frames": frames})
+        return await original(request, exc)
+
     app.mount(
         "/assets", StaticFiles(directory=dist / "assets"), name="oe-browser-assets"
     )
@@ -324,6 +362,7 @@ def _browser(engine, settings, account, other, observation):
                 # Private JUnit is deleted by TemporaryDirectory; emit only the
                 # closed source-frame projection, never browser stdout or values.
                 diagnostic = browser_failure(junit, root)
+                diagnostic["release_errors"] = release_errors
                 raise RuntimeError(
                     "OE_BROWSER_FAILURE_V1:" + json.dumps(diagnostic, sort_keys=True)
                 ) from None

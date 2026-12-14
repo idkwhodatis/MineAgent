@@ -83,6 +83,12 @@ RAISED_CATEGORIES = {
     "Legacy user declaration forbids workflow attachment": "oe_user_attachment_forbidden",
     "Seed origin differs from exact declaration": "oe_seed_origin",
     "Structured authenticated declaration differs": "oe_authenticated_declaration",
+    "Structured controller declaration/admission differs": "oe_controller_admission",
+    "Workflow bootstrap selected context differs": "oe_workflow_bootstrap",
+    "OE controller exact bootstrap declaration": "oe_controller_bootstrap",
+    "OE controller typed receipt": "oe_controller_receipt",
+    "OE controller receipt prefix": "oe_controller_prefix",
+    "OE controller state scope": "oe_controller_scope",
 }
 
 

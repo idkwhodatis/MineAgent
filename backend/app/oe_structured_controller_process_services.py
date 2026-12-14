@@ -72,6 +72,7 @@ def _current(session, fence):
         ["032e_rd_workflow_cost"],
         ["032f_shared_validation_cost"],
         ["032g_schema_keyset_cost"],
+        ["032h_provider_row_checks"],
     ):
         _fail("oe_structured_controller_revision")
 

@@ -311,7 +311,71 @@ PINS_032G = {
         "catalog",
     ),
 }
+PINS_032H = {
+    **PINS_032G,
+    "mineagent_oe_workflow_consumption": (
+        "470ffead48b989d469cdd815d20ef1205b5c3048fcac4bb0f23fd39707ce6312",
+        "v",
+        "schema",
+    ),
+    "mineagent_oes_provider_check": (
+        "5888acf05383284cf9573acd92a74236b5784471d5eefefed5304dbceec2a316",
+        "v",
+        "schema",
+    ),
+    "mineagent_oes_application_check": (
+        "efff2bf1d248df38545572b3855752a5de8ff688f792bc0cbe826e09e181446c",
+        "v",
+        "catalog",
+    ),
+    "mineagent_oes_graph_check": (
+        "d0fae9dc4085726557c0f1145d1a3a2515a01a1a60bf535715c3626ee7dd9873",
+        "v",
+        "catalog",
+    ),
+    "mineagent_workflow_consistent": (
+        "0449206b708d4670e2aae1e787b07f88db70291b64fb9563bba5778ff68e3454",
+        "v",
+        "schema",
+    ),
+    "mineagent_oes_spec_check": (
+        "801e8bb09b92e8c28063b9e5ac58e6e23ff3ecaf12f81ea2e5a521d7f2ad031b",
+        "v",
+        "catalog",
+    ),
+    "mineagent_oes_candidate_check": (
+        "96002ef84fbf7b464501ecab3e6141551747a3c60e1f6a43051b12c0340413c5",
+        "v",
+        "catalog",
+    ),
+    "mineagent_oe_workflow_attachment": (
+        "9db95e51f131fce0fbf929c1f135b229ca90b2068008a6f0567bd6e3219dae36",
+        "v",
+        "schema",
+    ),
+    "mineagent_oes_control_check": (
+        "8d85073bcc0acc5b00ce9d1b95041996265ff0fc7456013becf70a0e2f6afa12",
+        "v",
+        "catalog",
+    ),
+    "mineagent_oes_execution_check": (
+        "9909fb7acd170b19f041eff9982fa55d620a3432bbd78ceac477520ab003e428",
+        "v",
+        "catalog",
+    ),
+    "mineagent_oes_outcome_check": (
+        "61e1ae65c6a69b6b9bb94af7f5f806b2511d8177af799d7b1dcc61f969a879a5",
+        "v",
+        "catalog",
+    ),
+    "mineagent_oes_epoch_check": (
+        "79b79814430e27e760efd2eeb7107e65be081f59fa5a8355c3debfd6fa932e52",
+        "v",
+        "catalog",
+    ),
+}
 PINS_BY_REVISION = {
+    "032h_provider_row_checks": PINS_032H,
     "032f_shared_validation_cost": PINS_032F,
     "032g_schema_keyset_cost": PINS_032G,
 }

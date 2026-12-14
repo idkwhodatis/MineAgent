@@ -178,13 +178,20 @@ def test_docker_build_and_workflow_keep_disabled_fresh_installed_only_scope(
     from xml.etree import ElementTree as ET
 
     assert "python -m pytest tests/qlib -q --junitxml=qlib-contracts.xml" in workflow
-    assert "assert len(cases) == 280" in workflow
+    assert "assert len(cases) == 286" in workflow
     verifier = textwrap.dedent(
         workflow.split("python - <<'PY'\n", 1)[1].split("          PY\n", 1)[0]
     )
     suite = ET.Element("testsuite")
     for index in range(280):
         ET.SubElement(suite, "testcase", name=f"test_existing_{index}")
+    for phase in ("None", "current", "execute", "write", "commit", "abort"):
+        ET.SubElement(
+            suite,
+            "testcase",
+            classname="tests.qlib.test_analysis_containment_fallback",
+            name=f"test_post_lease_containment_runs_only_without_committed_stop[{phase}]",
+        )
     monkeypatch.setattr(ET, "parse", lambda path: ET.ElementTree(suite))
 
     def verify():
@@ -196,6 +203,11 @@ def test_docker_build_and_workflow_keep_disabled_fresh_installed_only_scope(
     with pytest.raises(AssertionError):
         verify()
     suite.append(case)
+    original_name = case.get("name")
+    case.set("name", "test_wrong_case")
+    with pytest.raises(AssertionError):
+        verify()
+    case.set("name", original_name)
     extra = ET.SubElement(suite, "testcase", name="test_extra")
     with pytest.raises(AssertionError):
         verify()

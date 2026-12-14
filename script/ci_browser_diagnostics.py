@@ -422,6 +422,29 @@ def failure_diagnostic(source: Path, root: Path, *, source_suite="e2e") -> str:
     return "BROWSER_SOURCE_DIAGNOSTICS_V1:" + detail
 
 
+def _factor_library_navigation_diagnostic(case) -> dict | None:
+    """Project only three statuses from the fixed failed-test stdout marker."""
+    markers = []
+    for output in case.findall("system-out")[:4]:
+        for line in (output.text or "")[:65536].splitlines():
+            match = re.fullmatch(
+                r"FACTOR_LIBRARY_NAV_V1:(0|[1-5][0-9]{2}),(0|[1-5][0-9]{2}),(0|[1-5][0-9]{2})",
+                line,
+            )
+            if match:
+                markers.append(tuple(map(int, match.groups())))
+                if len(markers) > 1:
+                    return None
+    if not markers:
+        return None
+    document, capabilities, detail = markers[0]
+    return {
+        "document_status": document,
+        "capabilities_status": capabilities,
+        "detail_status": detail,
+    }
+
+
 def failure_sites(source: Path, root: Path, *, source_suite="e2e") -> list[dict]:
     # Fixed public source sets only; callers cannot select a filesystem path.
     suites = {
@@ -513,9 +536,19 @@ def failure_sites(source: Path, root: Path, *, source_suite="e2e") -> list[dict]
                     replay_marker_diagnostics[
                         json.dumps(diagnostic, sort_keys=True)
                     ] = diagnostic
+        factor_navigation = (
+            _factor_library_navigation_diagnostic(case)
+            if source_suite == "engine-results"
+            else None
+        )
         result.append(
             {
                 "case_index": index,
+                **(
+                    {"factor_library_navigation": factor_navigation}
+                    if factor_navigation
+                    else {}
+                ),
                 **(
                     {
                         "comparison_diagnostics": [

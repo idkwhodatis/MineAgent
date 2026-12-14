@@ -1,9 +1,9 @@
-"""Typed declaration-only SQL fixture for the installed028 PostgreSQL probe.
+"""Typed declaration-only SQL fixture for the current PostgreSQL probe.
 
 No Session double, run, stage, model operation, process, output or release is
 created. This proves only the real deferred metadata constraints on a manual
 selection and a finite initial workflow declaration. Run inside a rollback-only
-transaction after actual028 installation, never on an application database.
+transaction after migration, never on an application database.
 """
 
 from datetime import UTC, datetime
@@ -198,13 +198,22 @@ def probe_statements():
     for index, mutation in enumerate(
         ("plan_hash", "selection_hash", "foreign_selection"), 1
     ):
+        rejection = (
+            "WHEN check_violation THEN\n"
+            " GET STACKED DIAGNOSTICS rejected = CONSTRAINT_NAME;\n"
+            " IF rejected IS DISTINCT FROM 'ck_workflow_creation_payloads' THEN RAISE; END IF;"
+            if mutation == "plan_hash"
+            else "WHEN raise_exception THEN\n IF SQLERRM <> 'Workflow immutable finite graph differs' THEN RAISE; END IF;"
+        )
         parts.append("SET CONSTRAINTS ALL DEFERRED;")
         parts.append(
-            "DO $$ BEGIN BEGIN\n"
+            "DO $$ DECLARE rejected text; BEGIN BEGIN\n"
             + "\n".join(inserts(index, mutation=mutation))
             + "\nSET CONSTRAINTS ALL IMMEDIATE;\nRAISE EXCEPTION 'Forged declaration accepted: "
             + mutation
-            + "' USING ERRCODE='XX000';\nEXCEPTION WHEN raise_exception THEN\n IF SQLERRM <> 'Workflow immutable finite graph differs' THEN RAISE; END IF;\nEND; END $$;"
+            + "' USING ERRCODE='XX000';\nEXCEPTION "
+            + rejection
+            + "\nEND; END $$;"
         )
     parts.extend(
         [

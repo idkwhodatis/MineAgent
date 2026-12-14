@@ -60,8 +60,12 @@ def test_real_status_is_not_prompt_stop_or_success_evidence(
         scalar=lambda q: next(rows),
         scalars=lambda q: [child_attempt] if attempt else [],
     )
-    monkeypatch.setattr(saved, "verify_workflow_submission", lambda *a: receipt)
+    verified = []
+    monkeypatch.setattr(
+        saved, "verify_workflow_submission", lambda *a: verified.append(a[2]) or receipt
+    )
     result = service.read_rd_stage_history(session, binding.owner_id, root, stage, None)
+    assert verified == [receipt.id]
     assert result.source_status == status and result.consumption == expected
     assert result.model_requests == () and result.output_refs == ()
     assert result.containment == result.settlement == "not_observed"
@@ -170,7 +174,11 @@ def test_actual_checkpoint_exposes_only_verified_output_and_first_request(
             operation if cls is ResearchModelOperation else transport
         ),
     )
-    monkeypatch.setattr(saved, "verify_workflow_submission", lambda *a: receipt)
+    monkeypatch.setattr(
+        saved,
+        "verify_workflow_submission",
+        lambda *a: pytest.fail("duplicate terminal proof"),
+    )
     (tmp_path / "factors").mkdir()
 
     def verify(*a):

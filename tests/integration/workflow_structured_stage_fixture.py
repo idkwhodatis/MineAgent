@@ -1,4 +1,4 @@
-"""Actual031 HTTP/workflow/RD/OE bridge fixture; only localhost provider is doubled.
+"""HTTP/workflow/RD/OE bridge fixture. Only the localhost provider is doubled.
 
 No successful child, checkpoint, consumption, terminal, release or score row is
 inserted. Existing synthetic retained marketdata is a declared fixture, not a
@@ -13,6 +13,7 @@ from types import SimpleNamespace as NS
 from uuid import UUID, uuid4
 
 from fastapi.testclient import TestClient
+from oe_queue_diagnostic import diagnose_oe_queue
 from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
 
@@ -216,7 +217,7 @@ def actual_environment(engine, settings, monkeypatch):
             }
         )
         dataset, _, policy = persist_configured_dataset(
-            factory, account.user.id, configured
+            factory, account.user.id, configured, structured=True
         )
         with TestClient(create_app(settings=configured, engine=engine)) as client:
             yield NS(
@@ -472,7 +473,8 @@ def run_bridge(env, engine, tmp_path):
             select(ResearchWorkflowCheckpoint).filter_by(stage_id=oe_stage_id)
         ).all()
         assert session.get(ResearchRun, oe_run_id).status == "queued"
-    drain(env.factory, env.settings)
+    with diagnose_oe_queue(env.factory, oe_run_id):
+        drain(env.factory, env.settings)
     with env.factory() as session:
         assert session.get(ResearchRun, oe_run_id).status == "succeeded"
         candidates = session.scalars(
@@ -559,7 +561,7 @@ def run_bridge(env, engine, tmp_path):
 
 
 def assert_restore(drill_databases, tmp_path, source, env, completed):
-    """Exact031 same actual graph roundtrip, with all live operators disabled."""
+    """Round-trip the populated provider graph with all live operators disabled."""
     import pytest
     import test_backup_restore as legacy
     from oe_structured_restore_replay import _disabled_settings, _inventory
@@ -597,9 +599,17 @@ def assert_restore(drill_databases, tmp_path, source, env, completed):
         assert response.status_code == 200, (path, response.text)
         metadata[path] = canonical_bytes(response.json())
     normal_path = f"/api/v1/engine-runs/structured-search/runs/{completed.oe_run_id}"
-    normal = env.client.get(normal_path, headers=env.headers)
-    assert normal.status_code == 200, normal.text
-    normal_value = normal.json()
+    normal_value = json.loads(metadata[normal_path])
+    records = json.loads(metadata[normal_path + "/executions"])
+    assert {row["execution_id"] for row in records} == {
+        str(eid) for eid in completed.execution_ids
+    }
+    rd_only = [
+        f"/api/v1/engine-runs/{completed.oe_run_id}/{suffix}"
+        for suffix in ("inputs", "history")
+    ]
+    for path in rd_only:
+        assert env.client.get(path, headers=env.headers).status_code == 404
     assert normal_value["schema_version"] == "mineagent.oe-structured-run-view.v2"
     assert normal_value["submission"]["origin"] == "workflow_stage"
     assert normal_value["submission"]["owner_id"] == str(owner)
@@ -608,7 +618,6 @@ def assert_restore(drill_databases, tmp_path, source, env, completed):
     assert "origin_user_id" not in normal_value["submission"]
     assert normal_value["actions"]["cancel"] is False
     assert env.client.get(normal_path, headers=env.foreign).status_code == 404
-    metadata[normal_path] = canonical_bytes(normal_value)
     before_inventory = _inventory(env.factory)
     before = PostgresDatabase(
         source.url.render_as_string(hide_password=False)
@@ -618,7 +627,7 @@ def assert_restore(drill_databases, tmp_path, source, env, completed):
     manifest = _roundtrip(
         drill_databases, tmp_path, source, env.settings.storage_root, target
     )
-    assert manifest["schema_revision"] == "031_workflow_structured_stage"
+    assert manifest["schema_revision"] == "032h_provider_row_checks"
     assert _files(target) == files
     expected = {
         "research_closure": "mineagent.research-restore-closure.v16",
@@ -655,6 +664,8 @@ def assert_restore(drill_databases, tmp_path, source, env, completed):
                 )
         with TestClient(create_app(settings=settings, engine=restored)) as client:
             headers, foreign = login(client, env.account), login(client, env.other)
+            for path in rd_only:
+                assert client.get(path, headers=headers).status_code == 404
             for path, raw in metadata.items():
                 response = client.get(path, headers=headers)
                 assert response.status_code == 200, (path, response.text)

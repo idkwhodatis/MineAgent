@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ErrorState, Loading, Panel } from "@/components/common";
 import {
+  createHistoryReader,
   readWorkflow,
   readWorkflowSelection,
   readWorkflowStage,
@@ -282,10 +283,12 @@ export function WorkflowHistory({
   }
   const [cursors, setCursors] = useState<number[]>([0]);
   const cursor = cursors[cursors.length - 1];
+  const [readHistory] = useState(createHistoryReader);
   const root = useQuery({
     queryKey: ["workflow", ownerId, id],
     enabled,
-    queryFn: ({ signal }) => readWorkflow(id, signal),
+    queryFn: ({ signal }) =>
+      readHistory(signal, () => readWorkflow(id, signal)),
     retry: false,
   });
   const selection = useQuery({
@@ -298,10 +301,16 @@ export function WorkflowHistory({
     root.data?.current_stage?.stage_id,
     selectedStage,
   );
+  // Only local stages publish derived proposals for the selection editor.
+  // An engine child has none. Its full history is still read when selected.
+  const currentProposals =
+    root.data?.current_stage?.kind === "external_normalization" ||
+    root.data?.current_stage?.kind === "experiment_feedback_projection";
   const currentStage = useQuery({
     queryKey: ["workflow", ownerId, id, "stage", currentStageId],
-    enabled: enabled && Boolean(currentStageId),
-    queryFn: ({ signal }) => readWorkflowStage(id, currentStageId!, signal),
+    enabled: enabled && currentProposals && Boolean(currentStageId),
+    queryFn: ({ signal }) =>
+      readHistory(signal, () => readWorkflowStage(id, currentStageId!, signal)),
     retry: false,
   });
   const stages = useQuery({
@@ -313,15 +322,17 @@ export function WorkflowHistory({
   const stage = useQuery({
     queryKey: ["workflow", ownerId, id, "stage", stageId],
     enabled: enabled && Boolean(stageId),
-    queryFn: ({ signal }) => readWorkflowStage(id, stageId!, signal),
+    queryFn: ({ signal }) =>
+      readHistory(signal, () => readWorkflowStage(id, stageId!, signal)),
     retry: false,
   });
   const refreshHistory = () => {
     void root.refetch();
     void selection.refetch();
     void stages.refetch();
-    if (currentStageId) void currentStage.refetch();
-    if (stageId && stageId !== currentStageId) void stage.refetch();
+    if (currentProposals && currentStageId && currentStageId !== stageId)
+      void currentStage.refetch();
+    if (stageId) void stage.refetch();
   };
   if (!enabled)
     return (

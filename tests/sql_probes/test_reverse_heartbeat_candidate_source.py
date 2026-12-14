@@ -249,7 +249,12 @@ def test_all60_public_rendered_source_bodies_match_verified_installed_pins():
 
     root = Path(m.__file__).resolve().parents[2]
     sources = {}
+    revision = m.pins()["revision"]
+    assert (root / "backend/alembic/versions" / (revision + ".py")).is_file()
     for path in sorted((root / "backend/alembic/versions").glob("*.py")):
+        # The disposable heartbeat experiment installs this exact revision.
+        if path.stem > revision:
+            continue
         for node in ast.parse(path.read_text()).body:
             if not isinstance(node, ast.Assign) or "DOWNGRADE" in getattr(
                 node.targets[0], "id", ""

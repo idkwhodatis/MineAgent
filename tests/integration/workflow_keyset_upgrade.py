@@ -1,7 +1,7 @@
-"""Same actual workflow graph before/after032g and an independent cold restore.
+"""Upgrade the populated controls before admitting workflow OE v2.
 
-No admission, provider, child execution, release or note writes happen here.
-The caller has already completed the exact031/032 restore and032f outbox gates.
+Once v2 is retained, verify rollback refusal and restore the intact graph
+independently. The legacy run check on 032g cannot represent this graph.
 """
 
 import hashlib
@@ -10,6 +10,7 @@ from sqlalchemy import text
 
 PREDECESSOR = "032f_shared_validation_cost"
 CURRENT = "032g_schema_keyset_cost"
+PROVIDER = "032h_provider_row_checks"
 BODY_HASHES = {
     PREDECESSOR: "fbb1e9e697d26ad5314816eb676226265061d5c82724a045cb66be09ff430208",
     CURRENT: "c4bb8d7b8744adbf4904b1782abfb5ec9aa39e75778fa148c0c566ec0eb70afe",
@@ -98,16 +99,25 @@ def graph_reads(factory, settings, completed, client, headers, foreign, owner):
     from backend.app.research_workflow_oe_terminal import read_oe_terminal_in_session
     from packages.factors.contracts import canonical_bytes
 
-    paths = list(_paths(factory, owner, completed.workflow_id))
+    paths = _paths(factory, owner, completed.workflow_id)
     normal = f"/api/v1/engine-runs/structured-search/runs/{completed.oe_run_id}"
-    paths.append(normal)
-    paths.extend(normal + f"/executions/{eid}" for eid in completed.execution_ids)
+    assert normal in paths
+    executions = tuple(normal + f"/executions/{eid}" for eid in completed.execution_ids)
+    # create_released_notes releases only the first execution.
+    assert len(executions) == 2
     metadata = {}
-    for path in paths:
+    for path in (*paths, *executions):
         response = client.get(path, headers=headers)
-        assert response.status_code in {200, 409}, (path, response.text)
+        body = response.json()
+        if path == executions[1]:
+            assert response.status_code == 409, (path, response.text)
+            assert body["code"] == "engine_result_release_required"
+            # The correlation ID identifies this HTTP request, not stored evidence.
+            assert body.pop("correlation_id") == response.headers["X-Correlation-ID"]
+        else:
+            assert response.status_code == 200, (path, response.text)
         assert client.get(path, headers=foreign).status_code == 404
-        metadata[path] = (response.status_code, canonical_bytes(response.json()))
+        metadata[path] = (response.status_code, canonical_bytes(body))
     with historical_session(factory, owner, settings) as session:
         terminal = read_oe_terminal_in_session(
             session, owner, completed.workflow_id, completed.oe_stage_id, settings
@@ -120,7 +130,26 @@ def graph_reads(factory, settings, completed, client, headers, foreign, owner):
     return metadata, canonical_bytes(terminal), results
 
 
-def assert_upgrade_and_restore(databases, tmp_path, source, env, completed, notes):
+def assert_keyset_upgrade(source):
+    import test_backup_restore as legacy
+
+    with source.connect() as connection:
+        assert connection.exec_driver_sql(
+            "SELECT version_num FROM alembic_version"
+        ).all() == [(PREDECESSOR,)]
+        schema = connection.exec_driver_sql("SELECT current_schema()").scalar_one()
+        prior_catalog = catalog(connection)
+    legacy._upgrade(source, CURRENT)
+    with source.connect() as connection:
+        assert connection.exec_driver_sql(
+            "SELECT version_num FROM alembic_version"
+        ).all() == [(CURRENT,)]
+        assert_only_schema_body_changed(prior_catalog, catalog(connection), schema)
+
+
+def assert_protected_history_and_restore(
+    databases, tmp_path, source, env, completed, notes
+):
     import test_backup_restore as legacy
     from normal_oe_note_flow import assert_note_reads, assert_notes_restore
     from oe_structured_restore_replay import _inventory
@@ -145,18 +174,18 @@ def assert_upgrade_and_restore(databases, tmp_path, source, env, completed, note
         owner,
     )
     assert_note_reads(env.client, env.headers, env.foreign, notes)
+    import pytest
+    from sqlalchemy.exc import DBAPIError
+
     with source.connect() as connection:
-        assert connection.exec_driver_sql(
-            "SELECT version_num FROM alembic_version"
-        ).all() == [(PREDECESSOR,)]
-        schema = connection.exec_driver_sql("SELECT current_schema()").scalar_one()
         prior_catalog = catalog(connection)
-    legacy._upgrade(source, CURRENT)
+    with pytest.raises(DBAPIError, match="Retained workflow OE runs prevent downgrade"):
+        legacy._downgrade(source, CURRENT)
     with source.connect() as connection:
         assert connection.exec_driver_sql(
             "SELECT version_num FROM alembic_version"
-        ).all() == [(CURRENT,)]
-        assert_only_schema_body_changed(prior_catalog, catalog(connection), schema)
+        ).all() == [(PROVIDER,)]
+        assert catalog(connection) == prior_catalog
     after = PostgresDatabase(
         source.url.render_as_string(hide_password=False)
     ).source_snapshot(BackupLimits())
@@ -192,7 +221,7 @@ def assert_upgrade_and_restore(databases, tmp_path, source, env, completed, note
         env,
         completed,
         notes,
-        expected_revision=CURRENT,
+        expected_revision=PROVIDER,
         restored_check=restored_reads,
     )
     assert _inventory(env.factory) == inventory

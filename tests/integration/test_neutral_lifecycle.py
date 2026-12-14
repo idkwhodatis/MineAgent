@@ -48,6 +48,36 @@ def test_neutral_nested_transaction_never_erases_outer_work(
         require_neutral_transaction(session, neutral_fence)
 
 
+def test_private_rd_lease_serializes_until_commit_and_releases_on_error(
+    migrated_engine, neutral_fence
+):
+    from threading import Lock
+
+    from sqlalchemy import event
+
+    factory = sessionmaker(migrated_engine, expire_on_commit=False)
+    lock = Lock()
+    factory._rd_lease_admission = (neutral_fence, lock)
+    commits = []
+    with neutral_transaction(factory, neutral_fence) as session:
+        event.listen(session, "after_commit", lambda _: commits.append(lock.locked()))
+        assert lock.locked()
+    assert commits == [True] and not lock.locked()
+    with (
+        pytest.raises(RuntimeError, match="abort"),
+        neutral_transaction(factory, neutral_fence),
+    ):
+        assert lock.locked()
+        raise RuntimeError("abort")
+    assert not lock.locked()
+    with (
+        pytest.raises(DomainError),
+        neutral_transaction(factory, replace(neutral_fence, lease_token=uuid4())),
+    ):
+        pytest.fail("mismatched lease admitted")
+    assert not lock.locked()
+
+
 def test_neutral_helper_cannot_commit_or_reuse_released_authority(
     migrated_engine, neutral_fence
 ):

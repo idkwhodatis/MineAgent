@@ -481,6 +481,41 @@ def test_identity_persistence_failure_never_sends_request_or_claims_stop():
         os.killpg(identities[0][1].pid, 0)
 
 
+def test_child_loads_sdk_after_containment_before_private_input(monkeypatch, capsys):
+    from types import SimpleNamespace
+
+    import packages.rdagent_provider.sdk_process as module
+
+    events = []
+    launch = {"parent_pid": 123, "deadline_monotonic_ns": 456}
+
+    def read(limit):
+        events.append(("read", limit))
+        return json.dumps(launch).encode()
+
+    def dispatch(payload):
+        events.append(("dispatch", payload))
+        return {"ok": True}
+
+    monkeypatch.setattr(sys, "argv", ["sdk_process.py", "123", "456"])
+    monkeypatch.setattr(
+        sys, "stdin", SimpleNamespace(buffer=SimpleNamespace(read=read))
+    )
+    monkeypatch.setattr(
+        module, "contain", lambda args: events.append(("contain", args))
+    )
+    monkeypatch.setattr(module, "_load_sdk", lambda: events.append("import"))
+    monkeypatch.setattr(module, "execute_payload", dispatch)
+    module.main()
+    assert events == [
+        ("contain", launch),
+        "import",
+        ("read", module.MAX_PIPE + 1),
+        ("dispatch", launch),
+    ]
+    assert json.loads(capsys.readouterr().out) == {"ok": True}
+
+
 def test_child_absolute_watchdog_stops_without_parent_timeout():
     import signal
     from pathlib import Path

@@ -22,7 +22,6 @@ from packages.openevolve_structured.candidate import (
 from packages.openevolve_structured.workflow_run import (
     WorkflowStructuredRunConfig,
     parse_provider_run,
-    submission_request_sha256,
 )
 from packages.structured_factor_strategy.contracts import StructuredProgram
 
@@ -70,40 +69,46 @@ def decode_spec(session, run):
         if dataset is None:
             fail()
         verify_basket_relations(session, run.owner_id, dataset)
-    row = session.get(OEStructuredSpec, run.id)
-    if row is None or row.owner_id != run.owner_id:
-        fail()
     try:
         if type(config) is WorkflowStructuredRunConfig:
+            from backend.app.oe_workflow_metadata import read_attached_spec
             from backend.app.oe_workflow_submission_schemas import (
                 WorkflowStructuredSearchRequest,
             )
-            from backend.app.research_workflow_structured_public import (
-                require_structured_workflow_schema,
-            )
 
-            require_structured_workflow_schema(session)
+            row, version = read_attached_spec(session, run, config)
+            expected_sha = config.workflow_request_sha256
             request = WorkflowStructuredSearchRequest.model_validate_json(
                 row.request_canonical
             )
         else:
+            row = session.get(OEStructuredSpec, run.id)
+            if row is None:
+                fail()
+            version = session.get(
+                StructuredStrategyVersion, row.seed_program_version_id
+            )
+            expected_sha = config.authenticated_request_sha256
             request = ProviderStructuredSearchRequest.model_validate_json(
                 row.request_canonical
             )
         request.require_binding(config.model_binding)
-        version = session.get(StructuredStrategyVersion, row.seed_program_version_id)
-        if version is None or version.owner_id != run.owner_id:
+        if (
+            row.owner_id != run.owner_id
+            or version is None
+            or version.owner_id != run.owner_id
+        ):
             fail()
         seed = StructuredProgram.model_validate_json(version.program_canonical)
         if (
             config.search.execution_binding_id != row.run_id
             or row.config != config.model_dump(mode="json")
             or row.config_canonical != canonical_bytes(config).decode("ascii")
-            or row.config_sha256 != digest(config)
+            or row.config_sha256 != run.request_sha256
             or row.request != request.model_dump(mode="json")
             or row.request_canonical != canonical_bytes(request).decode("ascii")
             or row.request_sha256 != request.sha256
-            or request.sha256 != submission_request_sha256(config)
+            or row.request_sha256 != expected_sha
             or row.snapshot_id != request.snapshot_id
             or row.snapshot_id != config.fixed_inputs.snapshot_id
             or row.dataset_id != config.fixed_inputs.dataset_version_id
@@ -118,10 +123,6 @@ def decode_spec(session, run):
             or version.parent_version_id is not None
         ):
             fail()
-        if type(config) is WorkflowStructuredRunConfig:
-            from backend.app.oe_workflow_metadata import require_attachment
-
-            require_attachment(session, run, row, config)
         return row, config
     except (TypeError, ValueError, AttributeError):
         fail()

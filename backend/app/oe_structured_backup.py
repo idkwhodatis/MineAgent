@@ -865,16 +865,16 @@ def manifest_keys(closure):
         ):
             raise ValueError("Normal OE manifest config commitment")
         prefix = f"datasets/{row['owner_id']}/{config.fixed_inputs.dataset_version_id}/"
-        result.update(
-            prefix + name
-            for name in (
-                "manifest.json",
-                "preview.json",
-                "sessions.json",
-                "actions.json",
-                "corporate-action-coverage.json",
-            )
-        )
+        result.add(prefix + "manifest.json")
+        # Declared baskets carry the originals under sources/<ordinal>/.
+        # Their own manifest supplies the bounded inventory for history and retention.
+        if (
+            config.fixed_inputs.schema_version
+            == "mineagent.oe-structured-retained-inputs.v1"
+        ):
+            from packages.structured_factor_strategy.market import ARTIFACTS
+
+            result.update(prefix + name for name in ARTIFACTS)
     for row in own["oe_structured_engine_outcomes"].values():
         result.add(
             f"research-processes/{row['owner_id']}/{row['admission_id']}/output/result.json"

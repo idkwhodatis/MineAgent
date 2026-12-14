@@ -601,6 +601,9 @@ async function createInBrowser(
   );
   expect(completed.artifact_ready).toBe(true);
   expect(completed.manifest_sha256).toMatch(/^[a-f0-9]{64}$/);
+  // The browser polls independently. Wait for its verified result before
+  // fetching a second copy and checking the manifest pinned in the URL.
+  await expect(page.getByTestId("comparison-outcome")).toBeVisible();
   const result = await read<ComparisonResult>(
     request,
     owned.auth,
@@ -648,7 +651,6 @@ async function createInBrowser(
     ...sideSelection(pair.left, "left"),
     ...sideSelection(pair.right, "right"),
   });
-  await expect(page.getByTestId("comparison-outcome")).toBeVisible();
   return { result, completed, body, key };
 }
 async function loginAtExactUrl(page: Page, exactUrl: string) {

@@ -48,15 +48,20 @@ def require_sdk_versions():
     return versions
 
 
-def sdk_call(payload, *, transport=None):
-    # Containment is armed in main before this check or any SDK import/network.
+def _load_sdk():
+    """Load only the pinned libraries, without creating a client or a request."""
     require_sdk_versions()
-    # Delayed imports keep process containment ahead of SDK initialization.
     import ssl
 
     import certifi
     import httpx2
     from openai import OpenAI
+
+    return ssl, certifi, httpx2, OpenAI
+
+
+def sdk_call(payload, *, transport=None):
+    ssl, certifi, httpx2, OpenAI = _load_sdk()
 
     class BoundedTransport(httpx2.BaseTransport):
         def __init__(self, inner):
@@ -306,6 +311,10 @@ def main():
             "deadline_monotonic_ns": int(sys.argv[2]),
         }
         contain(launch)
+        # Import under the original watchdog while the parent persists the
+        # process identity. The private pipe stays empty until that commits.
+        # sdk_call rechecks versions before using the already imported modules.
+        _load_sdk()
         raw = sys.stdin.buffer.read(MAX_PIPE + 1)
         if len(raw) > MAX_PIPE:
             raise ValueError("bound")

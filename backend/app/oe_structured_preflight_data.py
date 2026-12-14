@@ -116,8 +116,6 @@ def _resolve_retained_data(
     historical,
     receipts,
     source_run_id,
-    *,
-    workflow_predecessor=None,
 ):
     publication = session.scalar(
         select(ExecutionSnapshotPublication).filter_by(
@@ -126,19 +124,19 @@ def _resolve_retained_data(
     )
     if publication is None:
         fail()
-    if workflow_predecessor is None:
-        require_source_family(session, owner_id, source_run_id)
-    else:
-        from backend.app.oe_workflow_source import require_workflow_source
+    require_source_family(session, owner_id, source_run_id)
+    return _assemble_retained_data(
+        session, owner_id, request, settings, historical, receipts, publication
+    )
 
-        require_workflow_source(
-            session,
-            owner_id,
-            source_run_id,
-            request.snapshot_id,
-            workflow_predecessor,
-            settings,
-        )
+
+def _assemble_retained_data(
+    session, owner_id, request, settings, historical, receipts, publication
+):
+    """Rebuild the market for the publication qualified by the caller in this transaction."""
+    source_run_id = publication.run_id
+    if publication.owner_id != owner_id or publication.id != request.snapshot_id:
+        fail()
     manifest = decode_publication(publication).manifest
     if (
         historical.snapshot_id,

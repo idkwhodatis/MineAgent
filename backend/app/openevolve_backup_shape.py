@@ -68,17 +68,15 @@ def read_closure(
         for name, fields in FIELDS.items()
     }
     from backend.app.openevolve_backup_partition import (
-        NORMAL,
-        V11,
-        V12,
         require_read_family,
+        structured_schemas,
     )
 
     run_where = " WHERE engine='openevolve'"
-    if research_schema in {V11, V12}:
+    for schema in structured_schemas(research_schema):
         # Exclude only the explicitly versioned normal family. Missing/unknown
         # config schemas remain selected and are rejected below, not omitted.
-        run_where += f" AND config->>'schema_version' IS DISTINCT FROM '{NORMAL}'"
+        run_where += f" AND config->>'schema_version' IS DISTINCT FROM '{schema}'"
     external = {
         "runs": read("research_runs", EXTERNAL_FIELDS["runs"], "id", run_where),
         "dataset_versions": read(
@@ -176,7 +174,7 @@ def validate_references(
                     raise ValueError("Duplicate OE unique tuple")
                 keys.add(key)
         indexes[name] = rows
-    from backend.app.openevolve_backup_partition import V11, V12, validate_partition
+    from backend.app.openevolve_backup_partition import PARTITIONED, validate_partition
 
     legacy_runs = validate_partition(
         closure["external_bindings"]["runs"], research_closure
@@ -186,7 +184,7 @@ def validate_references(
     indexes.update(research_closure["tables"])
     indexes["research_runs"] = (
         legacy_runs
-        if research_closure.get("schema_version") in {V11, V12}
+        if research_closure.get("schema_version") in PARTITIONED
         else research_closure["external_bindings"]["runs"]
     )
     indexes["execution_attempts"] = research_closure["external_bindings"]["attempts"]

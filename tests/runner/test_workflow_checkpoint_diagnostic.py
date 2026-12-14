@@ -77,6 +77,14 @@ def catalog(revision="032g_schema_keyset_cost"):
     assert len(rows) == 58
     # Verify the exact reachable closure, not merely a closed superset of pins.
     pending = {"mineagent_workflow_checkpoint", "mineagent_workflow_consistent"}
+    if revision == "032h_provider_row_checks":
+        # These immutable validators are now reached from CHECK constraints
+        # on the rows read by the graph. Include the installed expressions.
+        from script.generate_provider_row_checks import ROOT_EXPRESSION, oe
+
+        checks = oe.render_upgrade_sql().split("CREATE OR REPLACE FUNCTION", 1)[0]
+        assert checks.count("ADD CONSTRAINT") == 14
+        pending.update(re.findall(r"\b(mineagent_\w+)\s*\(", checks + ROOT_EXPRESSION))
     pending.update(
         re.findall(
             r"\b(mineagent_\w+)\s*\(", diag.PREFIX + "\n".join(diag.CHECKS.values())

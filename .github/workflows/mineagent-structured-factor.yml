@@ -101,7 +101,7 @@ jobs:
           source=Path('var/numeric-private/peer-identity.xml')
           summarize(source,Path('var/numeric-proof/peer-identity-outcomes.xml'))
           cases=list(ET.parse(source).getroot().iter('testcase'))
-          assert len(cases)==178
+          assert len(cases)==184
           assert not any(case.find(tag) is not None for case in cases for tag in ('failure','error','skipped'))
           PYPEER
       - name: Install isolated pinned host SDK without changing API dependencies

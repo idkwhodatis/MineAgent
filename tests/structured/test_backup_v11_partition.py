@@ -82,10 +82,24 @@ def test_native_unit_only_partitions_to_exact_new_domain(schema):
         }
     ]
     if schema == "mineagent.oe-structured-provider-run.v1":
-        module.validate_closure(closure, **kw, oe_structured_links_pending=True)
-        research["tables"]["research_process_admissions"][0]["owner_id"] = str(uuid4())
-        with pytest.raises(ValueError, match="owner differs"):
+        _require_native_owner(closure, kw)
+        research["external_bindings"]["runs"][0]["config_schema_version"] = (
+            "mineagent.oe-structured-provider-run.v2"
+        )
+        with pytest.raises(ValueError, match="Orphan structured process"):
             module.validate_closure(closure, **kw, oe_structured_links_pending=True)
+        research["schema_version"] = "mineagent.research-restore-closure.v16"
+        _require_native_owner(closure, kw)
     else:
         with pytest.raises(ValueError, match="Orphan structured process"):
             module.validate_closure(closure, **kw, oe_structured_links_pending=True)
+
+
+def _require_native_owner(closure, kw):
+    admission = kw["research_closure"]["tables"]["research_process_admissions"][0]
+    owner = admission["owner_id"]
+    module.validate_closure(closure, **kw, oe_structured_links_pending=True)
+    admission["owner_id"] = str(uuid4())
+    with pytest.raises(ValueError, match="owner differs"):
+        module.validate_closure(closure, **kw, oe_structured_links_pending=True)
+    admission["owner_id"] = owner

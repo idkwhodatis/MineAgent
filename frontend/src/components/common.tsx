@@ -14,7 +14,7 @@ export function NativeWindowNotice() {
 }
 
 export function PageHeader({
-  eyebrow = "RESEARCH WORKSPACE",
+  eyebrow = "Research workspace",
   title,
   subtitle,
   children,
@@ -40,14 +40,16 @@ export function Panel({
   action,
   children,
   body = true,
+  namedRegion = false,
 }: {
   title: string;
   action?: ReactNode;
   children: ReactNode;
   body?: boolean;
+  namedRegion?: boolean;
 }) {
   return (
-    <section className="panel">
+    <section className="panel" aria-label={namedRegion ? title : undefined}>
       <div className="panel-header">
         <h2>{title}</h2>
         {action}

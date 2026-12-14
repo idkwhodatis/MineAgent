@@ -29,8 +29,10 @@ def mixed():
     return closure, research
 
 
-def test_mixed_v11_keeps_actual_legacy_spec_and_omits_only_normal_family():
+@pytest.mark.parametrize("version", [11, 13, 14, 15, 16])
+def test_mixed_keeps_actual_legacy_spec_and_omits_only_normal_family(version):
     closure, research = mixed()
+    research["schema_version"] = f"mineagent.research-restore-closure.v{version}"
     before = deepcopy(research)
     result = validate_specs(closure, research)
     assert set(result) == {closure["external_bindings"]["runs"][0]["id"]}
@@ -135,3 +137,23 @@ def test_operations_passes_partition_only_for_actual_v11_capability(monkeypatch)
     caps.research_closure_schema = "mineagent.research-restore-closure.v10"
     read_openevolve_closure(None, caps, NS(max_files=100, max_manifest_bytes=100000))
     assert calls[-1] == {"maximum_bytes": 100000}
+
+
+@pytest.mark.parametrize("version", [13, 14, 15, 16])
+def test_only_v16_partitions_workflow_runs_in_reader_and_specs(version):
+    closure, research = mixed()
+    schema = f"mineagent.research-restore-closure.v{version}"
+    research["schema_version"] = schema
+    research["external_bindings"]["runs"][1]["config_schema_version"] = p.WORKFLOW
+    connection = ObservedConnection([])
+    shape.read_closure(connection, 10, research_schema=schema)
+    sql = connection.statements[32]
+    assert f"IS DISTINCT FROM '{p.NORMAL}'" in sql
+    assert (f"IS DISTINCT FROM '{p.WORKFLOW}'" in sql) == (version == 16)
+    if version == 16:
+        assert set(validate_specs(closure, research)) == {
+            closure["external_bindings"]["runs"][0]["id"]
+        }
+    else:
+        with pytest.raises(ValueError, match="config schema"):
+            validate_specs(closure, research)

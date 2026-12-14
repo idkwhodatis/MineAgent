@@ -68,7 +68,7 @@ def test_exact_original_setup_target_and_cleanup_are_preserved():
     )
     current = (
         original[target]
-        .replace(TARGET, "Require actual current032g finite workflow baseline", 1)
+        .replace(TARGET, "Require actual current032h finite workflow baseline", 1)
         .replace(
             "        timeout-minutes: 40\n",
             "        if: ${{ !cancelled() && steps.native_setup.outcome == 'success' && steps.current_baseline_containment.outcome == 'success' }}\n"
@@ -86,11 +86,11 @@ def test_exact_original_setup_target_and_cleanup_are_preserved():
         )
         .replace(
             "workflow-structured-stage",
-            "workflow-current032g-baseline",
+            "workflow-current032h-baseline",
         )
         .replace(
             "test_actual_final_rd_checkpoint_drives_one_oe_stage_and_exact031_restore",
-            "test_actual_current032g_workflow_completes_with_readonly_graph_checks",
+            "test_actual_current032h_workflow_completes_with_readonly_graph_checks",
         )
     )
     heartbeat_order = """      - name: Require real finite workflow heartbeat lock order evidence
@@ -186,7 +186,7 @@ def test_exact_original_setup_target_and_cleanup_are_preserved():
     ).replace("id: current_baseline_containment", "id: native_trial_containment")
     native_trial = (
         current.replace(
-            "Require actual current032g finite workflow baseline",
+            "Require actual current032h finite workflow baseline",
             "Require isolated actual workflow scheduling trial",
         )
         .replace(
@@ -201,10 +201,10 @@ def test_exact_original_setup_target_and_cleanup_are_preserved():
             "test_workflow_current_head_baseline.py",
             "test_workflow_ticketed_admission_trial.py",
         )
-        .replace("workflow-current032g-baseline", "workflow-ticketed-native-trial")
+        .replace("workflow-current032h-baseline", "workflow-ticketed-native-trial")
         .replace(
-            "test_actual_current032g_workflow_completes_with_readonly_graph_checks",
-            "test_actual_current032g_workflow_with_ticketed_admission_trial",
+            "test_actual_current032h_workflow_completes_with_readonly_graph_checks",
+            "test_actual_current032h_workflow_with_ticketed_admission_trial",
         )
         .replace(
             "          status=0\n",
@@ -315,6 +315,7 @@ def test_baseline_trigger_paths_cover_proof_and_relevant_inputs():
         "backend/alembic/**",
         "backend/app/*sql.py",
         "tests/integration/*workflow*",
+        "workers/research/analysis_process.py",
         "tests/integration/oe_structured*",
         "tests/integration/rd_configured*",
         "script/ci_pg_client.py",
@@ -400,6 +401,20 @@ def test_diagnostic_wraps_only_original_first_drain_without_changing_assertions(
     assert ast.unparse(wrapper.body[0]) == "drain(env.factory, env.settings)"
     index = bridge.body.index(wrapper)
     bridge.body[index : index + 1] = wrapper.body
+    # Strip only the second, OE-specific diagnostic context as well. Keep
+    # the original full bridge and both real drains under the frozen digest.
+    (oe_wrapper,) = [
+        n
+        for n in bridge.body
+        if isinstance(n, ast.With)
+        and len(n.items) == 1
+        and ast.unparse(n.items[0].context_expr)
+        == "diagnose_oe_queue(env.factory, oe_run_id)"
+    ]
+    assert len(oe_wrapper.body) == 1
+    assert ast.unparse(oe_wrapper.body[0]) == "drain(env.factory, env.settings)"
+    index = bridge.body.index(oe_wrapper)
+    bridge.body[index : index + 1] = oe_wrapper.body
     assert hashlib.sha256(
         ast.dump(bridge, include_attributes=False).encode()
     ).hexdigest() == (
@@ -697,7 +712,7 @@ def test_current_native_baseline_is_real_separate_and_readonly_after_bridge():
     assert len(tests) == 1
     assert (
         tests[0].name
-        == "test_actual_current032g_workflow_completes_with_readonly_graph_checks"
+        == "test_actual_current032h_workflow_completes_with_readonly_graph_checks"
     )
     assert [arg.arg for arg in tests[0].args.args] == [
         "drill_databases",
@@ -707,8 +722,8 @@ def test_current_native_baseline_is_real_separate_and_readonly_after_bridge():
     for required in (
         "MINEAGENT_WORKFLOW_CURRENT_HEAD_REQUIRED",
         "legacy._engine(drill_databases.source)",
-        'legacy._upgrade(source, "032g_schema_keyset_cost")',
-        'storage = tmp_path / "current032g-workflow-source"',
+        'legacy._upgrade(source, "032h_provider_row_checks")',
+        'storage = tmp_path / "current032h-workflow-source"',
         "with actual_environment(source, settings, monkeypatch) as env:",
         "completed = run_bridge(env, source, tmp_path)",
         "SET TRANSACTION READ ONLY",
@@ -751,7 +766,7 @@ def test_current_native_probe_readiness_and_all_six_absence_checks_are_required(
     absence = items[
         named(items, "Require clean native units before current schema baseline")
     ]
-    current = items[named(items, "Require actual current032g finite workflow baseline")]
+    current = items[named(items, "Require actual current032h finite workflow baseline")]
     assert "        if:" not in ready  # Default success requires every prior setup.
     assert "id: native_setup" in ready
     assert "!cancelled() && steps.native_setup.outcome == 'success'" in absence
@@ -763,8 +778,8 @@ def test_current_native_probe_readiness_and_all_six_absence_checks_are_required(
     assert "docker rm" not in absence
     assert "assert len(cases)==1" in current
     assert "('failure','error','skipped')" in current
-    assert "var/numeric-private/workflow-current032g-baseline.xml" in current
-    assert "var/numeric-proof/workflow-current032g-baseline-outcomes.xml" in current
+    assert "var/numeric-private/workflow-current032h-baseline.xml" in current
+    assert "var/numeric-proof/workflow-current032h-baseline-outcomes.xml" in current
     assert 'test "$status" = 0' in current
     assert named(items, "Record successful native baseline setup") < named(
         items, TARGET
@@ -772,7 +787,7 @@ def test_current_native_probe_readiness_and_all_six_absence_checks_are_required(
     assert (
         named(items, TARGET)
         < named(items, "Require clean native units before current schema baseline")
-        < named(items, "Require actual current032g finite workflow baseline")
+        < named(items, "Require actual current032h finite workflow baseline")
         < named(items, CLEANUP)
     )
 
@@ -786,10 +801,14 @@ def test_current_baseline_preserves_original_pre_admission_control_history():
     ).read_text()
 
     def controls(source):
-        return source.split(
-            "        with actual_environment(source, settings, monkeypatch) as env:\n",
-            1,
-        )[1].split("            completed = run_bridge(env, source, tmp_path)", 1)[0]
+        return (
+            source.split(
+                "        with actual_environment(source, settings, monkeypatch) as env:\n",
+                1,
+            )[1]
+            .split("            completed = run_bridge(env, source, tmp_path)", 1)[0]
+            .split("            from dataclasses import replace", 1)[0]
+        )
 
     assert controls(current) == controls(original)
     assert "assert stale.status_code == 409" in controls(current)

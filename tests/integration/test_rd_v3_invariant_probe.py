@@ -20,6 +20,11 @@ from tests.integration.test_row_validation_invariants import (
 pytestmark = pytest.mark.postgres
 
 
+@pytest.fixture
+def migrated_engine(keyset_engine):
+    return keyset_engine
+
+
 def head(c):
     assert c.exec_driver_sql("SELECT version_num FROM alembic_version").all() == [
         (probe.PREDECESSOR,)

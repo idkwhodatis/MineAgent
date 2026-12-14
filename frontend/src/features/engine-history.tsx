@@ -1,6 +1,6 @@
 import { deploymentUrl } from "@/lib/deployment";
 import { EngineInputs } from "./engine-inputs";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { refreshTerminalEngineEvidence } from "@/lib/engine-history-refresh";
 import { Link, useParams, useSearch } from "@tanstack/react-router";
@@ -147,19 +147,35 @@ export function EngineHistoryDetailPage() {
         ? 2000
         : false,
   });
+  // Invalidate pre-terminal evidence before mounting the protected reads.
+  // Cancelling a new inputs fetch does not release its server-side lock.
+  const terminalRun =
+    run.data && !engineRunActive(run.data.status) ? runId : null;
+  const [refreshed, setRefreshed] = useState<string | null>(null);
+  useEffect(() => {
+    if (!terminalRun) {
+      setRefreshed(null);
+      return;
+    }
+    let current = true;
+    void refreshTerminalEngineEvidence(queryClient, terminalRun).then(() => {
+      if (current) setRefreshed(terminalRun);
+    });
+    return () => {
+      current = false;
+    };
+  }, [queryClient, terminalRun]);
+  const ready = !terminalRun || refreshed === terminalRun;
   const history = useQuery({
     ...engineHistoryOptions(runId, offset),
-    enabled: run.isSuccess,
+    enabled: run.isSuccess && ready,
     refetchInterval:
       run.data && engineRunActive(run.data.status) ? 2000 : false,
   });
-  useEffect(() => {
-    if (run.data?.status && !engineRunActive(run.data.status))
-      void refreshTerminalEngineEvidence(queryClient, runId);
-  }, [queryClient, runId, run.data?.status]);
   if (run.isPending) return <Loading />;
   if (run.error)
     return <ErrorState error={run.error} retry={() => void run.refetch()} />;
+  if (!ready) return <Loading />;
   return (
     <div className="page">
       <Link to="/engine-runs" search={{ offset: 0 }} className="text-link">

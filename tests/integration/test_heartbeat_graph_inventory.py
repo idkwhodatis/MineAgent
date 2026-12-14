@@ -10,6 +10,11 @@ from tests.integration.test_row_validation_invariants import catalog
 pytestmark = pytest.mark.postgres
 
 
+@pytest.fixture
+def migrated_engine(keyset_engine):
+    return keyset_engine
+
+
 def test_installed_heartbeat_inventory_read_only_and_unchanged(migrated_engine):
     with migrated_engine.connect() as connection, connection.begin():
         connection.exec_driver_sql("SET TRANSACTION READ ONLY")

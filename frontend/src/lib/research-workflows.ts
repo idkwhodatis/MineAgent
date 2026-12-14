@@ -175,6 +175,24 @@ export const preflightWorkflow = (request: AnyWorkflowRequest) => {
     },
   );
 };
+// Workflow detail and stage reads both verify retained evidence under the
+// same exclusive native lock. Queue them per mounted history view. Each
+// query still makes its own authenticated request and receives its own result.
+export function createHistoryReader() {
+  let ready = Promise.resolve();
+  return function read<T>(signal: AbortSignal, request: () => Promise<T>) {
+    const result = ready.then(() => {
+      signal.throwIfAborted();
+      return request();
+    });
+    ready = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
+  };
+}
+
 export const readWorkflow = (id: string, signal?: AbortSignal) =>
   factorRequest<AnyWorkflowView>(
     `/research-workflows/${encodeURIComponent(id)}`,

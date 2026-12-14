@@ -10,6 +10,11 @@ from tests.integration.test_row_validation_invariants import catalog, execute_sq
 pytestmark = pytest.mark.postgres
 
 
+@pytest.fixture
+def migrated_engine(keyset_engine):
+    return keyset_engine
+
+
 def test_oe_only_current_head_catalog_roundtrip(migrated_engine):
     with migrated_engine.connect() as connection, connection.begin():
         assert (

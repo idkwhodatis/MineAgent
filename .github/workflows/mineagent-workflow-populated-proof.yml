@@ -13,6 +13,7 @@ on:
       - "backend/alembic/**"
       - "backend/app/*sql.py"
       - "tests/integration/*workflow*"
+      - "workers/research/analysis_process.py"
       - "tests/integration/oe_structured*"
       - "tests/integration/rd_configured*"
       - "script/ci_pg_client.py"
@@ -93,7 +94,7 @@ jobs:
           source=Path('var/numeric-private/peer-identity.xml')
           summarize(source,Path('var/numeric-proof/peer-identity-outcomes.xml'))
           cases=list(ET.parse(source).getroot().iter('testcase'))
-          assert len(cases)==178
+          assert len(cases)==184
           assert not any(case.find(tag) is not None for case in cases for tag in ('failure','error','skipped'))
           PYPEER
       - name: Install isolated pinned host SDK without changing API dependencies
@@ -417,7 +418,7 @@ jobs:
           python -m pytest tests/integration/test_reverse_heartbeat_candidate.py --collect-only -q -p no:cacheprovider > var/numeric-private/reverse-heartbeat-collection.txt
           python -m pytest tests/integration/test_reverse_heartbeat_candidate.py -q -p no:cacheprovider --junitxml=var/numeric-private/reverse-heartbeat.xml
           python script/sql_candidate_proof.py --group reverse_heartbeat --collection var/numeric-private/reverse-heartbeat-collection.txt --junit var/numeric-private/reverse-heartbeat.xml --output var/numeric-proof/reverse-heartbeat-outcomes.json
-      - name: Require actual current032g finite workflow baseline
+      - name: Require actual current032h finite workflow baseline
         if: ${{ !cancelled() && steps.native_setup.outcome == 'success' && steps.current_baseline_containment.outcome == 'success' }}
         timeout-minutes: 40
         shell: bash
@@ -436,16 +437,16 @@ jobs:
           export MINEAGENT_OE_STRUCTURED_RUNTIME_PROFILE="$(cat var/numeric-proof/oe-normal/oe-structured-runtime-profile.json)"
           status=0
           python -m pytest tests/integration/test_workflow_current_head_baseline.py -q \
-            --junitxml=var/numeric-private/workflow-current032g-baseline.xml || status=$?
+            --junitxml=var/numeric-private/workflow-current032h-baseline.xml || status=$?
           python - <<'PYRESULT'
           from pathlib import Path
           from xml.etree import ElementTree as ET
           from script.summarize_ci_junit import summarize
-          source=Path('var/numeric-private/workflow-current032g-baseline.xml')
-          summarize(source,Path('var/numeric-proof/workflow-current032g-baseline-outcomes.xml'))
+          source=Path('var/numeric-private/workflow-current032h-baseline.xml')
+          summarize(source,Path('var/numeric-proof/workflow-current032h-baseline-outcomes.xml'))
           cases=list(ET.parse(source).getroot().iter('testcase'))
           assert len(cases)==1
-          assert {case.get('name') for case in cases}=={'test_actual_current032g_workflow_completes_with_readonly_graph_checks'}
+          assert {case.get('name') for case in cases}=={'test_actual_current032h_workflow_completes_with_readonly_graph_checks'}
           assert not any(case.find(tag) is not None for case in cases for tag in ('failure','error','skipped'))
           PYRESULT
           test "$status" = 0
@@ -497,7 +498,7 @@ jobs:
           summarize(source,Path('var/numeric-proof/workflow-ticketed-native-trial-outcomes.xml'))
           cases=list(ET.parse(source).getroot().iter('testcase'))
           assert len(cases)==1
-          assert {case.get('name') for case in cases}=={'test_actual_current032g_workflow_with_ticketed_admission_trial'}
+          assert {case.get('name') for case in cases}=={'test_actual_current032h_workflow_with_ticketed_admission_trial'}
           assert not any(case.find(tag) is not None for case in cases for tag in ('failure','error','skipped'))
           PYRESULT
           test "$status" = 0

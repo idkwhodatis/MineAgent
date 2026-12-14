@@ -97,6 +97,21 @@ def project(verified):
     )
 
 
+def _comparison_profile(history):
+    # assembly creates a distinct strategy manifest for each candidate. Bind
+    # its three program fields to that candidate and compare every other field.
+    tables = history.result.accounting_tables
+    manifest = tables["adapter_manifest"].copy()
+    program = history.result.decisions[0].program_sha256
+    if (
+        manifest.pop("strategy_id", None) != str(history.structured_strategy_version_id)
+        or manifest.pop("code_sha256", None) != program
+        or manifest.pop("parameters_sha256", None) != program
+    ):
+        fail()
+    return manifest, tables["window"], tables["engine"]
+
+
 def compare_released(before, after):
     left, right = before.execution, after.execution
     if left.execution_id == right.execution_id or (
@@ -117,9 +132,8 @@ def compare_released(before, after):
         after.measurement.objective_sha256,
     ):
         fail()
-    for key in ("adapter_manifest", "window", "engine"):
-        if left.result.accounting_tables[key] != right.result.accounting_tables[key]:
-            fail()
+    if _comparison_profile(left) != _comparison_profile(right):
+        fail()
     delta = None
     if before.measurement.eligible and after.measurement.eligible:
         delta = after.measurement.combined_score - before.measurement.combined_score

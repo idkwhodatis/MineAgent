@@ -17,7 +17,7 @@ def closure(schema=backup.SCHEMA_V13, config="mineagent.oe-structured-provider-r
         "engine": "openevolve",
         "status": "failed",
     }
-    if schema == backup.SCHEMA_V13:
+    if schema in (backup.SCHEMA_V13, backup.SCHEMA_V16):
         run["config_schema_version"] = config
     return {
         "schema_version": schema,
@@ -27,13 +27,41 @@ def closure(schema=backup.SCHEMA_V13, config="mineagent.oe-structured-provider-r
 
 
 def test_normal_and_old_oe_are_distinguished_by_actual_v11_field():
-    for schema in (
-        "mineagent.strategy-search.v1",
-        "mineagent.oe-structured-provider-run.v1",
+    old = "mineagent.openevolve-context.v1"
+    structured = "mineagent.oe-structured-context.v1"
+    for version, schema, expected in (
+        (backup.SCHEMA_V13, "mineagent.strategy-search.v1", old),
+        (backup.SCHEMA_V13, "mineagent.oe-structured-provider-run.v1", structured),
+        (backup.SCHEMA_V16, "mineagent.oe-structured-provider-run.v2", structured),
     ):
-        value = closure(config=schema)
+        value = closure(version, schema)
+        run = value["external_bindings"]["runs"][0]
+        identity = {"owner_id": run["owner_id"], "run_id": run["id"], "generation": 1}
+        timestamp = "2026-12-01T00:00:00Z"
+        attempt = dict(
+            **identity,
+            id=str(uuid4()),
+            status="failed",
+            sandbox_stopped=True,
+            finished_at=timestamp,
+        )
+        value["external_bindings"]["attempts"].append(attempt)
+        context = {"schema_version": expected}
+        value["tables"]["research_operation_contexts"].append(
+            dict(
+                **identity,
+                id=str(uuid4()),
+                attempt_id=attempt["id"],
+                created_at=timestamp,
+                context=context,
+                context_sha256="a" * 64,
+            )
+        )
         indexed = backup._indexes(value, 100)
         assert next(iter(indexed["runs"].values()))["config_schema_version"] == schema
+        context["schema_version"] = old if expected == structured else structured
+        with pytest.raises(ValueError, match="Run/context protocol mismatch"):
+            backup._indexes(value, 100)
 
 
 @pytest.mark.parametrize("value", [None, "", True, "mineagent.unknown-future.v12"])

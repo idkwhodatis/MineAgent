@@ -547,21 +547,17 @@ def validate_closure(
     ):
         if any((row["execution_id"],) not in outcomes for row in idx[table].values()):
             raise ValueError("Orphan structured observed record")
+    from backend.app.openevolve_backup_partition import structured_schemas
+
+    provider_schemas = structured_schemas(research_closure["schema_version"])
     for admission in admissions.values():
         shared_run = shared_runs.get(admission["run_id"])
         if (
             successor
             and shared_run is not None
-            and (
-                shared_run["purpose"],
-                shared_run["engine"],
-                shared_run.get("config_schema_version"),
-            )
-            == (
-                "strategy_search",
-                "openevolve",
-                "mineagent.oe-structured-provider-run.v1",
-            )
+            and shared_run["purpose"] == "strategy_search"
+            and shared_run["engine"] == "openevolve"
+            and shared_run.get("config_schema_version") in provider_schemas
         ):
             if admission["owner_id"] != shared_run["owner_id"]:
                 raise ValueError("Normal OE native process owner differs")

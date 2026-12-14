@@ -265,6 +265,7 @@ REQUIRED = MappingProxyType(
             "tests/integration/test_process_versioning.py::test_real_versioned_migration_refuses_concurrent_readers[upgrade]",
             "tests/integration/test_process_versioning.py::test_real_versioned_migration_refuses_concurrent_readers[downgrade]",
             "tests/integration/test_neutral_lifecycle.py::test_neutral_nested_transaction_never_erases_outer_work",
+            "tests/integration/test_neutral_lifecycle.py::test_private_rd_lease_serializes_until_commit_and_releases_on_error",
             "tests/integration/test_neutral_lifecycle.py::test_neutral_helper_cannot_commit_or_reuse_released_authority",
             "tests/integration/test_neutral_lifecycle.py::test_neutral_real_scope_substitution_is_rejected[owner_id]",
             "tests/integration/test_neutral_lifecycle.py::test_neutral_real_scope_substitution_is_rejected[run_id]",

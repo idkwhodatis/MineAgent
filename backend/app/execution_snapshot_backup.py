@@ -170,6 +170,7 @@ def validate_closure(
     rd_source_closure,
     native_closure,
     direct_analysis_closure=None,
+    read_bytes=None,
 ):
     expected = {
         SCHEMA: {
@@ -394,7 +395,18 @@ def validate_closure(
         if closure["schema_version"] == SCHEMA_V2:
             from backend.app.factor_analysis_calendar import cold_calendar
 
-            calendar = cold_calendar(config, row, direct_analysis_closure, read_json)
+            calendar = cold_calendar(
+                config,
+                row,
+                direct_analysis_closure,
+                read_json,
+                read_bytes=read_bytes,
+                declared_upload=research_closure["schema_version"]
+                in {
+                    "mineagent.research-restore-closure.v15",
+                    "mineagent.research-restore-closure.v16",
+                },
+            )
         else:
             calendar = maintained_calendar(config)
         days = tuple(

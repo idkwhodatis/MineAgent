@@ -36,7 +36,16 @@ jobs:
           python - <<'PY'
           from xml.etree import ElementTree as ET
           cases = list(ET.parse('qlib-contracts.xml').getroot().iter('testcase'))
-          assert len(cases) == 280
+          assert len(cases) == 286
+          containment_cases = [
+              case.get('name') for case in cases
+              if case.get('classname') == 'tests.qlib.test_analysis_containment_fallback'
+          ]
+          assert len(containment_cases) == 6
+          assert set(containment_cases) == {
+              f'test_post_lease_containment_runs_only_without_committed_stop[{case}]'
+              for case in ('None', 'current', 'execute', 'write', 'commit', 'abort')
+          }
           assert not any(case.find(tag) is not None for case in cases for tag in ('failure', 'error', 'skipped'))
           PY
           python script/summarize_ci_junit.py qlib-contracts.xml

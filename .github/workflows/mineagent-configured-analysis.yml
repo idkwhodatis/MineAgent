@@ -19,6 +19,7 @@ on:
       - "tests/integration/test_structured_raw_cost.py"
       - "tests/integration/test_schema_reference_cost.py"
       - "tests/integration/test_shared_validation_cost_migration.py"
+      - "tests/integration/test_provider_row_checks.py"
       - "tests/integration/test_oe_outbox_guard.py"
       - "tests/structured/test_raw_cost_sql.py"
       - "script/generate_shared_validation_cost_migration.py"
@@ -142,7 +143,7 @@ jobs:
           source=Path('var/numeric-private/provider.xml')
           summarize(source,Path('var/numeric-proof/provider-outcomes.xml'))
           cases=list(ET.parse(source).getroot().iter('testcase'))
-          assert len(cases)==285
+          assert len(cases)==286
           names={case.get('name') for case in cases}
           assert {'test_actual_sdk_route_and_usage[chat]', 'test_actual_sdk_route_and_usage[embedding]', 'test_actual_identity_callback_precedes_request_and_matches_result', 'test_unconfirmed_group_never_records_stop_or_returns_result'} <= names
           assert not any(case.find(tag) is not None for case in cases for tag in ('failure','error','skipped'))
@@ -163,7 +164,7 @@ jobs:
           source=Path('var/numeric-private/workflow-contracts.xml')
           summarize(source,Path('var/numeric-proof/workflow-contract-outcomes.xml'))
           cases=list(ET.parse(source).getroot().iter('testcase'))
-          assert len(cases)==986
+          assert len(cases)==987
           assert not any(case.find(tag) is not None for case in cases for tag in ('failure','error','skipped'))
           PYWORKFLOW
           test "$status" = 0
@@ -394,6 +395,7 @@ jobs:
             tests/integration/test_structured_raw_cost.py \
             tests/integration/test_schema_reference_cost.py \
             tests/integration/test_shared_validation_cost_migration.py \
+            tests/integration/test_provider_row_checks.py \
             tests/integration/test_oe_outbox_guard.py \
             -k 'not nonconstant_server_loop_probe and not text_loop_probe and not opt_in' -q \
             --junitxml=var/numeric-private/validation-semantics.xml
@@ -404,7 +406,8 @@ jobs:
           source=Path('var/numeric-private/validation-semantics.xml')
           summarize(source,Path('var/numeric-proof/validation-semantics-outcomes.xml'))
           cases=list(ET.parse(source).getroot().iter('testcase'))
-          assert len(cases)==38
+          assert len(cases)==39
+          assert 'test_provider_row_checks_round_trip' in {case.get('name') for case in cases}
           assert not any(case.find(tag) is not None for case in cases for tag in ('failure','error','skipped'))
           PYVALIDATION
       # Three genuine children across both cases: twelve fixed numeric/controller/

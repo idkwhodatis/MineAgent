@@ -123,7 +123,7 @@ def process_identity(pid: int) -> str | None:
     try:
         # Field22 begins at index19 after the final ')' of the comm field.
         return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[19]
-    except FileNotFoundError:
+    except (FileNotFoundError, ProcessLookupError):
         return None
 
 
@@ -190,7 +190,7 @@ def read_live_frame(reader: AttachStream, deadline: float) -> tuple[int, bytes]:
 def live_process(pid: int, expected_start: str) -> bool:
     try:
         fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
-    except FileNotFoundError:
+    except (FileNotFoundError, ProcessLookupError):
         return False
     return fields[19] == expected_start and fields[0] not in {"Z", "X", "x"}
 
@@ -248,7 +248,7 @@ def remaining_command_budget(deadline: float) -> float:
 def kernel_exited(pid: int, expected_start: str) -> bool:
     try:
         fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
-    except FileNotFoundError:
+    except (FileNotFoundError, ProcessLookupError):
         return True
     # A pinned zombie has exited and cannot execute; it is not yet reaped.
     # Final acceptance separately requires identity absence and Docker stopped.
