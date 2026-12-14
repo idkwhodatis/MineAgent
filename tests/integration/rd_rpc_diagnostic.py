@@ -47,6 +47,11 @@ def diagnose_rd_rpc():
     from backend.app import rdagent_provider_handler as provider_handler
     from backend.app import research_lifecycle as lifecycle
     from backend.app.rdagent_operational_handler import OperationalHandler
+    from packages.rdagent_provider.process_receipts import (
+        SDKIntent,
+        SDKStarted,
+        SDKStopped,
+    )
     from packages.research_runtime.resource_scopes import SCOPES
     from runtimes.rdagent_operational import rpc
     from tests.integration.rd_analysis_stage_diagnostic import diagnose_analysis_stages
@@ -65,6 +70,7 @@ def diagnose_rd_rpc():
     transaction_counts = {"tail_evictions": 0, "rpc_budget_omissions": 0}
     active = ContextVar("rd_rpc_diagnostic", default=None)
     unit = ContextVar("rd_rpc_unit", default="outside_callback")
+    receipt = ContextVar("rd_rpc_provider_receipt", default=None)
     ordinals = count(1)
 
     def current():
@@ -227,6 +233,7 @@ def diagnose_rd_rpc():
                 sid = rpc_state["sessions"][session] = rpc_state["next_session"]
             rpc_state["next_transaction"] += 1
             now = monotonic()
+            receipt_stage = receipt.get()
             rpc_state["open"][transaction] = {
                 "session_ordinal": sid,
                 "transaction_ordinal": rpc_state["next_transaction"],
@@ -246,6 +253,8 @@ def diagnose_rd_rpc():
                 "driver_commit_count": 0,
                 "driver_commit_errors": 0,
             }
+            if receipt_stage is not None:
+                rpc_state["open"][transaction]["provider_receipt_kind"] = receipt_stage
         except BaseException:  # noqa: BLE001, S110 - test observer is best effort
             pass
 
@@ -451,6 +460,28 @@ def diagnose_rd_rpc():
 
         return wrapped
 
+    original_retain = provider_broker._retain_receipt
+    receipt_types = (
+        (SDKIntent, "intent"),
+        (SDKStarted, "started"),
+        (SDKStopped, "stopped"),
+    )
+
+    def retain(*args, **kwargs):
+        if current() is None:
+            return original_retain(*args, **kwargs)
+        # A closed ancestry label, not evidence that a receipt committed. Never
+        # project the document, UUIDs, bytes, key, or arbitrary .kind attribute.
+        document = args[3] if len(args) > 3 else kwargs.get("document")
+        label = next(
+            (name for cls, name in receipt_types if type(document) is cls), None
+        )
+        token = receipt.set(label)
+        try:
+            return original_retain(*args, **kwargs)
+        finally:
+            receipt.reset(token)
+
     callbacks = (
         ("after_transaction_create", on_start),
         ("after_begin", after_begin),
@@ -481,6 +512,7 @@ def diagnose_rd_rpc():
                 (rpc, "receive", receive),
                 (rpc, "send", send),
                 (lifecycle, "_neutral_transaction_once", neutral),
+                (provider_broker, "_retain_receipt", retain),
             ):
                 stack.enter_context(patch.object(obj, name, replacement))
             for obj, name, label in phases:

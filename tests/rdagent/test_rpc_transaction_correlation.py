@@ -7,11 +7,13 @@ from contextlib import contextmanager, nullcontext
 from contextvars import copy_context
 from threading import Thread
 from types import ModuleType
+from uuid import uuid4
 
 import pytest
 from sqlalchemy import create_engine, event, text
 from sqlalchemy.orm import Session, sessionmaker
 
+from packages.rdagent_provider.process_receipts import SDKIntent
 from runtimes.rdagent_operational import rpc
 from tests.integration import rd_rpc_diagnostic as diagnostic
 
@@ -94,13 +96,20 @@ def observer_fixture(monkeypatch):
         ):
             now[0] += 0.2
 
+    def retain(factory, fence, settings, document, key):
+        provider_broker._publish()
+        publication()
+
     def provider():
         with lifecycle._neutral_transaction_once(
             factory, fence, resource_scope="factor_numeric"
         ):
             now[0] += 0.4
         provider_broker._publish()
-        provider_broker._retain_receipt()
+        # Deliberately omit validation: this observer is about exact type and
+        # ancestry only, not claiming semantically valid or durable evidence.
+        document = SDKIntent.model_construct(transport_id=uuid4())
+        provider_broker._retain_receipt(factory, fence, None, document, "PRIVATE_KEY")
         provider_broker.execute()
 
     worker = install("workers.research.rdagent_operational", serve_one=rpc.serve_one)
@@ -112,7 +121,7 @@ def observer_fixture(monkeypatch):
     provider_broker = install(
         "backend.app.rdagent_provider_broker",
         _publish=publication,
-        _retain_receipt=publication,
+        _retain_receipt=retain,
         execute=publication,
     )
     install(
@@ -173,23 +182,23 @@ def test_rpc_scope_phase_ordinal_and_original_database_work(observer_fixture, ca
     assert expected_sql == ["SELECT 1"]
     assert worker.serve_one is original
     assert lifecycle._neutral_transaction_once is original_neutral
-    assert len(channel.sent) == 1 and now[0] == pytest.approx(11.1)
+    assert len(channel.sent) == 1 and now[0] == pytest.approx(11.3)
     report = read(capsys)
     [prefix] = report["prefix"]
     assert prefix == {
         "rpc_ordinal": 1,
         "sequence": 54,
         "method": "submit_embedding",
-        "transaction_count": 8,
-        "transaction_ms": 1100,
+        "transaction_count": 9,
+        "transaction_ms": 1300,
         "driver_commit_ms": 0,
         "driver_commit_count": 1,
         "publication_5_begin_remaining_ms": 9500,
         "incomplete_transactions": False,
         "read": [0, 10000, True],
         "auth": [0, 10000, True],
-        "handle": [1100, 8900, True],
-        "send": [0, 8900, True],
+        "handle": [1300, 8700, True],
+        "send": [0, 8700, True],
     }
     txns = report["transactions"]
     assert [t["unit"] for t in txns] == [
@@ -197,6 +206,7 @@ def test_rpc_scope_phase_ordinal_and_original_database_work(observer_fixture, ca
         "handler_authorize",
         "handler",
         "provider_broker",
+        "provider_publication",
         "provider_publication",
         "provider_receipt",
         "provider_sdk",
@@ -210,10 +220,22 @@ def test_rpc_scope_phase_ordinal_and_original_database_work(observer_fixture, ca
         "objects",
         "objects",
         "objects",
+        "objects",
         "unconfirmed",
     ]
-    assert [t["transaction_ordinal"] for t in txns] == list(range(1, 9))
-    assert [t["session_ordinal"] for t in txns] == list(range(1, 9))
+    assert [t["transaction_ordinal"] for t in txns] == list(range(1, 10))
+    assert [t["session_ordinal"] for t in txns] == list(range(1, 10))
+    assert [t.get("provider_receipt_kind") for t in txns] == [
+        None,
+        None,
+        None,
+        None,
+        None,
+        "intent",
+        "intent",
+        None,
+        None,
+    ]
     assert {t["rpc_ordinal"] for t in txns} == {1}
     assert {t["sequence"] for t in txns} == {54}
     assert {t["completion"] for t in txns} == {"commit"}
